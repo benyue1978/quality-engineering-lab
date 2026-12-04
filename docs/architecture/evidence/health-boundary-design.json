@@ -1,0 +1,136 @@
+{
+  "modelPath": "architecture/topology.als",
+  "modelSha256": "dcf3be97e09d2b0df6a7d1b9beab8120642f1d20ac97f4972be4ffd9cfd681f5",
+  "alloyJarSha256": "6b8c1cb5bc93bedfc7c61435c4e1ab6e688a242dc702a394628d9a9801edb78d",
+  "toolVersions": {
+    "alloy": "6.2.0",
+    "java": "21.0.8",
+    "node": "24.21.0"
+  },
+  "bounds": [
+    "exactly 4 Workspace",
+    "exactly 6 Role",
+    "exactly 1 Graph"
+  ],
+  "results": [
+    {
+      "commandId": "legalTopology",
+      "type": "run",
+      "target": "legal",
+      "expected": "SAT",
+      "result": "SAT",
+      "relations": {
+        "source": [
+          [
+            "Backend$0",
+            "Database$0"
+          ]
+        ],
+        "manifest": [
+          [
+            "Backend$0",
+            "Database$0"
+          ]
+        ],
+        "runtime": [
+          [
+            "Browser$0",
+            "Ingress$0"
+          ],
+          [
+            "Ingress$0",
+            "Api$0"
+          ],
+          [
+            "Api$0",
+            "Postgres$0"
+          ],
+          [
+            "Initializer$0",
+            "Postgres$0"
+          ],
+          [
+            "Runner$0",
+            "Api$0"
+          ]
+        ]
+      }
+    },
+    {
+      "commandId": "legalWorkspaceBoundary",
+      "type": "check",
+      "target": "BaselineBoundary",
+      "expected": "UNSAT",
+      "result": "UNSAT"
+    },
+    {
+      "commandId": "legalWorkspaceAcyclic",
+      "type": "check",
+      "target": "BaselineAcyclic",
+      "expected": "UNSAT",
+      "result": "UNSAT"
+    },
+    {
+      "commandId": "legalRuntimePaths",
+      "type": "check",
+      "target": "BaselineRuntime",
+      "expected": "UNSAT",
+      "result": "UNSAT"
+    },
+    {
+      "commandId": "forbiddenWorkspaceEdge",
+      "type": "check",
+      "target": "RejectFrontend",
+      "expected": "SAT",
+      "result": "SAT",
+      "relations": {
+        "source": [
+          [
+            "Frontend$0",
+            "Database$0"
+          ]
+        ],
+        "manifest": [],
+        "runtime": []
+      }
+    },
+    {
+      "commandId": "workspaceCycle",
+      "type": "check",
+      "target": "RejectCycle",
+      "expected": "SAT",
+      "result": "SAT",
+      "relations": {
+        "source": [
+          [
+            "Backend$0",
+            "Database$0"
+          ],
+          [
+            "Database$0",
+            "Backend$0"
+          ]
+        ],
+        "manifest": [],
+        "runtime": []
+      }
+    },
+    {
+      "commandId": "forbiddenRuntimePath",
+      "type": "check",
+      "target": "RejectDatabaseBypass",
+      "expected": "SAT",
+      "result": "SAT",
+      "relations": {
+        "source": [],
+        "manifest": [],
+        "runtime": [
+          [
+            "Browser$0",
+            "Postgres$0"
+          ]
+        ]
+      }
+    }
+  ]
+}
