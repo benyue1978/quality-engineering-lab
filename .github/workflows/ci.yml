@@ -202,13 +202,8 @@ jobs:
           if [[ "$DEPLOYMENT_ENVIRONMENT" == 'demo' ]]; then
             deploy_args+=(--prod)
           fi
-          deployment_url="$(vercel "${deploy_args[@]}")"
-          node --input-type=module -e '
-            const url = new URL(process.argv[1])
-            if (url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app")) {
-              throw new Error("Vercel CLI did not return a deployment URL")
-            }
-          ' "$deployment_url"
+          deployment_output="$(vercel "${deploy_args[@]}")"
+          deployment_url="$(printf '%s' "$deployment_output" | node scripts/vercel-deployment-url.mjs)"
           echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
           echo "- Vercel deployment: $deployment_url" >> "$GITHUB_STEP_SUMMARY"
 

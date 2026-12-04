@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createVercelConfig } from './vercel-config.mjs'
 import { deploymentGatePassed } from './deployment-gate.mjs'
+import { deploymentUrlFromCliOutput } from './vercel-deployment-url.mjs'
 
 test('builds a Vercel config that preserves the same-origin API route', () => {
   const config = createVercelConfig('https://backend.example.com')
@@ -83,5 +84,32 @@ test('rejects a backend URL with a path, query, credentials, or non-HTTPS scheme
     'https://backend.example.com?debug=true',
   ]) {
     assert.throws(() => createVercelConfig(origin), /HTTPS origin/)
+  }
+})
+
+test('accepts a deployment URL returned directly by the Vercel CLI', () => {
+  assert.equal(
+    deploymentUrlFromCliOutput('https://quality-preview.vercel.app\n'),
+    'https://quality-preview.vercel.app/',
+  )
+})
+
+test('extracts the deployment URL from Vercel CLI JSON output', () => {
+  assert.equal(
+    deploymentUrlFromCliOutput(JSON.stringify({
+      status: 'ok',
+      deployment: { url: 'https://quality-preview.vercel.app' },
+    })),
+    'https://quality-preview.vercel.app/',
+  )
+})
+
+test('rejects invalid or non-Vercel deployment URLs', () => {
+  for (const output of [
+    'not a URL',
+    JSON.stringify({ status: 'ok', deployment: { url: 'https://example.com' } }),
+    JSON.stringify({ status: 'ok' }),
+  ]) {
+    assert.throws(() => deploymentUrlFromCliOutput(output), /deployment URL/)
   }
 })
