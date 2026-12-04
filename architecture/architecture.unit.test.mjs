@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readAlloyReceipt, readModelCommands, runAlloy, runAlloyCli } from './formal.mjs';
+import { readAlloyReceipt, readModelCommands, runAlloyCli, verifyAlloyCommandList } from './formal.mjs';
 
 const boundary = { id: 'observedBoundary', type: 'check', result: 'UNSAT' };
 const witness = {
@@ -78,34 +78,29 @@ test('discovers named model declarations while skipping comments', () => {
   `), [{ id: 'legalTopology', type: 'run' }, { id: 'legalWorkspaceBoundary', type: 'check' }]);
 });
 
-test('rejects repeated same-line model command labels before running a selected subset', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const model = join(dir, 'duplicate.als');
-  await writeFile(model, `
+test('rejects repeated same-line model command labels in the source inventory', () => {
+  assert.throws(() => readModelCommands(`
     pred legal {}
     assert ObservedBoundary { legal }
     starter: run legal starter: run legal
     observedBoundary: check ObservedBoundary
-  `);
-  await assert.rejects(runAlloy({
-    model, commands: [boundary], select: 'observed*', jarPath: join(dir, 'unused.jar'),
-  }), /duplicate.*starter/i);
+  `), /duplicate.*starter/i);
 });
 
-test('rejects an unexpected selected command before invoking Alloy', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const model = join(dir, 'extra.als');
-  await writeFile(model, `
-    pred legal {}
-    assert ObservedBoundary { legal }
-    observedBoundary: check ObservedBoundary
-    observedUnexpected: run legal
-  `);
-  await assert.rejects(runAlloy({
-    model, commands: [boundary], select: 'observed*', jarPath: join(dir, 'unused.jar'),
-  }), /unexpected.*observedUnexpected/i);
+test('rejects duplicate labels in the Alloy command list even outside the selected subset', () => {
+  // Alloy emits both rows when a command label immediately follows an assertion's closing brace.
+  const list = ['0 . Check starter', '1 . Run starter', '2 . Check observedBoundary'].join('\n');
+  assert.throws(() => verifyAlloyCommandList(list, [boundary], 'observed*'), /duplicate.*starter/i);
+});
+
+test('requires exact coverage from the authoritative Alloy command list', () => {
+  const selected = '0 . Run starter\n1 . Check observedBoundary\n';
+  assert.doesNotThrow(() => verifyAlloyCommandList(selected, [boundary], 'observed*'));
+  const extra = selected + '2 . Run observedUnexpected\n';
+  assert.throws(() => verifyAlloyCommandList(extra, [boundary], 'observed*'), /unexpected.*observedUnexpected/i);
+  assert.throws(() => verifyAlloyCommandList('0 . Run starter\n', [boundary], 'observed*'), /missing.*observedBoundary/i);
+  assert.throws(() => verifyAlloyCommandList(selected.replace('Check', 'Run'), [boundary], 'observed*'), /observedBoundary.*unexpected type/i);
+  assert.throws(() => verifyAlloyCommandList('unexpected CLI output', [boundary], 'observed*'), /invalid.*command list/i);
 });
 
 test('rejects a solver process that exits unsuccessfully even with a valid-looking receipt', async (t) => {

@@ -54,9 +54,16 @@ export function readModelCommands(source) {
   return [...commands].map(([id, type]) => ({ id, type }));
 }
 
-function verifyModelSelection(source, commands, select) {
-  const declared = readModelCommands(source);
-  const selected = new Map(declared.filter(({ id }) => matchesGlob(id, select)).map(({ id, type }) => [id, type]));
+export function verifyAlloyCommandList(output, commands, select) {
+  const declared = new Map();
+  for (const [index, line] of output.trim().split(/\r?\n/).entries()) {
+    const entry = line.match(/^(\d+) \. (Run|Check) ([A-Za-z_$][\w$']*)(?:\s|$)/);
+    if (!entry || Number(entry[1]) !== index) throw new Error(`Invalid Alloy command list at index ${index}`);
+    const [, , type, id] = entry;
+    if (declared.has(id)) throw new Error(`Duplicate Alloy model command ${id}`);
+    declared.set(id, type.toLowerCase());
+  }
+  const selected = new Map([...declared].filter(([id]) => matchesGlob(id, select)));
   for (const { id, type } of commands) {
     if (!selected.has(id)) throw new Error(`Alloy model selection is missing command ${id}`);
     if (selected.get(id) !== type) throw new Error(`Alloy model command ${id} has unexpected type ${selected.get(id)}`);
@@ -203,14 +210,16 @@ export async function runAlloy({
   evidenceDir = defaultEvidenceDir,
   jarPath = process.env.ALLOY_JAR,
 } = {}) {
-  const source = await readFile(model, 'utf8');
-  verifyModelSelection(source, commands, select);
+  const source = await readFile(model);
   const { stderr, stdout } = await checkedProcess('java', ['-version'], 10_000, `Java ${alloy.javaMajor}`);
   const java = (stderr || stdout).match(/version "(\d+[^"]*)"/)?.[1];
   if (Number(java?.split('.')[0]) !== alloy.javaMajor) {
     throw new Error(`Expected Java ${alloy.javaMajor}, got ${java ?? 'an unrecognized version'}`);
   }
   const jar = await getJar(jarPath);
+  const { stdout: commandList } = await checkedProcess('java', ['-jar', jar, 'commands', model],
+    solverTimeout, 'Alloy command listing');
+  verifyAlloyCommandList(commandList, commands, select);
   const modelSha256 = createHash('sha256').update(source).digest('hex');
   const toolVersions = { alloy: alloy.version, java, node: process.versions.node };
   await mkdir(evidenceDir, { recursive: true });
