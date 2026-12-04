@@ -10,7 +10,7 @@ Quality Engineering Lab is a full-stack reference project for demonstrating qual
 
 Do not assume that the latest specification applies to every task. Surface material conflicts between requirements, documented decisions, and implementation.
 
-Write repository documentation in English. Chat may be in English or Chinese.
+Write repository documentation, GitHub issues, and PR descriptions in English. Chat may be in English or Chinese.
 
 ## Repository structure
 
@@ -34,6 +34,12 @@ The frontend accesses application data through the backend API. Independent syst
 - Preserve documented architectural decisions unless the task requires changing them.
 - Keep affected implementation, contracts, tests, configuration, and documentation aligned.
 - Preserve unrelated changes in the working tree.
+
+## Work tracking
+
+- Use a GitHub issue for work that needs independent planning or acceptance. Record the problem, scope, and acceptance criteria. Track related implementation, tests, and documentation under that issue.
+- Link the issue from the PR and summarize verification against its acceptance criteria. Small documentation or comment fixes can go directly through a PR.
+- Keep setup and usage instructions in `README.md`, durable technical decisions in `ARCHITECTURE.md`, and substantial designs or implementation plans in `docs/superpowers/specs/` or `docs/superpowers/plans/`. Link relevant documents from the issue or PR.
 
 ## Commands and verification
 
