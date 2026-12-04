@@ -27,6 +27,10 @@ export function createVercelConfig(apiOrigin) {
         source: '/api/:path*',
         destination: `${url.origin}/api/:path*`,
       },
+      {
+        source: '/(.*)',
+        destination: '/index.html',
+      },
     ],
   }
 }

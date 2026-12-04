@@ -4,7 +4,7 @@ import { createVercelConfig } from './vercel-config.mjs'
 import { deploymentGatePassed } from './deployment-gate.mjs'
 import { deploymentUrlFromCliOutput } from './vercel-deployment-url.mjs'
 
-test('builds a Vercel config that preserves the same-origin API route', () => {
+test('builds Vercel API routing and SPA deep-link rewrites', () => {
   const config = createVercelConfig('https://backend.example.com')
 
   assert.equal(config.installCommand, 'pnpm install --frozen-lockfile')
@@ -14,6 +14,10 @@ test('builds a Vercel config that preserves the same-origin API route', () => {
     {
       source: '/api/:path*',
       destination: 'https://backend.example.com/api/:path*',
+    },
+    {
+      source: '/(.*)',
+      destination: '/index.html',
     },
   ])
 })
