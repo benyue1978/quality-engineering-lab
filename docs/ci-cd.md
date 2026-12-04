@@ -56,7 +56,7 @@ The job then:
 4. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
 5. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
 
-`railway.toml` configures the backend Dockerfile, `/api/health` health-check path, 120-second health-check timeout, and restart behavior. `.railway/railway.ts` configures the private migration service, its database-only image, and its pre-deploy command. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
+`.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, and its pre-deploy command. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
 
 The cloud smoke suite checks that the backend health endpoint returns a healthy response and that the Vercel `/health` page successfully uses same-origin `/api/health`. It does not mutate application data. The Playwright runner receives `BASE_URL` and `API_URL`; for protected Vercel deployments it also sends the automation-bypass headers and cookie-setting header.
 
