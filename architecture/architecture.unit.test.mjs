@@ -1,10 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readAlloyReceipt, readModelCommands, runAlloyCli } from './formal.mjs';
+import { readAlloyReceipt, readModelCommands, runAlloy, runAlloyCli } from './formal.mjs';
 
 const boundary = { id: 'observedBoundary', type: 'check', result: 'UNSAT' };
 const witness = {
@@ -78,6 +78,36 @@ test('discovers named model declarations while skipping comments', () => {
   `), [{ id: 'legalTopology', type: 'run' }, { id: 'legalWorkspaceBoundary', type: 'check' }]);
 });
 
+test('rejects repeated same-line model command labels before running a selected subset', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const model = join(dir, 'duplicate.als');
+  await writeFile(model, `
+    pred legal {}
+    assert ObservedBoundary { legal }
+    starter: run legal starter: run legal
+    observedBoundary: check ObservedBoundary
+  `);
+  await assert.rejects(runAlloy({
+    model, commands: [boundary], select: 'observed*', jarPath: join(dir, 'unused.jar'),
+  }), /duplicate.*starter/i);
+});
+
+test('rejects an unexpected selected command before invoking Alloy', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const model = join(dir, 'extra.als');
+  await writeFile(model, `
+    pred legal {}
+    assert ObservedBoundary { legal }
+    observedBoundary: check ObservedBoundary
+    observedUnexpected: run legal
+  `);
+  await assert.rejects(runAlloy({
+    model, commands: [boundary], select: 'observed*', jarPath: join(dir, 'unused.jar'),
+  }), /unexpected.*observedUnexpected/i);
+});
+
 test('rejects a solver process that exits unsuccessfully even with a valid-looking receipt', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -102,4 +132,21 @@ test('rejects a solver timeout before reading a receipt', async (t) => {
     }),
     /Alloy CLI.*timed out/,
   );
+});
+
+test('rejects a timed-out solver even when SIGTERM would make it exit successfully', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'architecture-alloy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ready = join(dir, 'ready');
+  await writeFile(join(dir, 'receipt.json'), unsat);
+  await assert.rejects(runAlloyCli({
+    executable: process.execPath,
+    args: ['-e', `
+      process.on('SIGTERM', () => process.exit(0));
+      require('node:fs').writeFileSync(process.argv[1], 'ready');
+      setTimeout(() => {}, 5000);
+    `, ready],
+    outputDir: dir, commands: [boundary], timeout: 2000,
+  }), /Alloy CLI.*timed out/);
+  await access(ready);
 });

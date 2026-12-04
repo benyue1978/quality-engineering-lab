@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -46,8 +46,25 @@ export const designCommands = [
 
 export function readModelCommands(source) {
   const withoutComments = source.replace(/\/\*[\s\S]*?\*\/|(?:\/\/|--)[^\r\n]*/g, ' ');
-  return [...withoutComments.matchAll(/^\s*([A-Za-z][\w]*)\s*:\s*(run|check)\b/gm)]
-    .map(([, id, type]) => ({ id, type }));
+  const commands = new Map();
+  for (const [, id, type] of withoutComments.matchAll(/(?:^|\s)([A-Za-z_][\w']*)\s*:\s*(run|check)\b/g)) {
+    if (commands.has(id)) throw new Error(`Duplicate Alloy model command ${id}`);
+    commands.set(id, type);
+  }
+  return [...commands].map(([id, type]) => ({ id, type }));
+}
+
+function verifyModelSelection(source, commands, select) {
+  const declared = readModelCommands(source);
+  const selected = new Map(declared.filter(({ id }) => matchesGlob(id, select)).map(({ id, type }) => [id, type]));
+  for (const { id, type } of commands) {
+    if (!selected.has(id)) throw new Error(`Alloy model selection is missing command ${id}`);
+    if (selected.get(id) !== type) throw new Error(`Alloy model command ${id} has unexpected type ${selected.get(id)}`);
+    selected.delete(id);
+  }
+  for (const id of selected.keys()) {
+    throw new Error(`Alloy model selection has unexpected command ${id}`);
+  }
 }
 
 function tupleKeys(tuples) {
@@ -127,7 +144,7 @@ export function readAlloyReceipt(receipt, expected, bounds) {
 
 async function checkedProcess(executable, args, timeout, label) {
   try {
-    return await execute(executable, args, { timeout, maxBuffer: 1024 * 1024 });
+    return await execute(executable, args, { timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
   } catch (cause) {
     if (cause.killed) throw new Error(`${label} timed out after ${timeout} ms`, { cause });
     throw new Error(`${label} failed (${cause.code ?? cause.signal ?? 'unknown exit status'})`, { cause });
@@ -186,13 +203,15 @@ export async function runAlloy({
   evidenceDir = defaultEvidenceDir,
   jarPath = process.env.ALLOY_JAR,
 } = {}) {
+  const source = await readFile(model, 'utf8');
+  verifyModelSelection(source, commands, select);
   const { stderr, stdout } = await checkedProcess('java', ['-version'], 10_000, `Java ${alloy.javaMajor}`);
   const java = (stderr || stdout).match(/version "(\d+[^"]*)"/)?.[1];
   if (Number(java?.split('.')[0]) !== alloy.javaMajor) {
     throw new Error(`Expected Java ${alloy.javaMajor}, got ${java ?? 'an unrecognized version'}`);
   }
   const jar = await getJar(jarPath);
-  const modelSha256 = createHash('sha256').update(await readFile(model)).digest('hex');
+  const modelSha256 = createHash('sha256').update(source).digest('hex');
   const toolVersions = { alloy: alloy.version, java, node: process.versions.node };
   await mkdir(evidenceDir, { recursive: true });
   const invocationDir = await mkdtemp(join(evidenceDir, 'alloy-'));
