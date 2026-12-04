@@ -79,7 +79,7 @@ Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any r
 | Frontend | Vite CLI | Nginx container | Vercel |
 | Backend | Fastify local process | Node.js container | Railway |
 | PostgreSQL | Local container | Container with a health check | Railway PostgreSQL on a private network |
-| Migrations | pnpm command | One-shot `db-init` container | Railway pre-deploy command |
+| Migrations | pnpm command | One-shot `db-init` container | Dedicated Railway migration service pre-deploy command |
 | API routing | Vite proxy | Nginx proxy | Vercel rewrite |
 | Unit and component tests | Vitest | Vitest in CI or the runner container | Release prerequisite |
 | API and browser tests | Playwright CLI | Independent runner container | External runner targeting deployed URLs |

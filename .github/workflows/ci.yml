@@ -79,6 +79,7 @@ jobs:
       DEPLOYMENT_ENVIRONMENT: ${{ github.event_name == 'pull_request' && 'cloud-dev' || 'demo' }}
       RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
       RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+      RAILWAY_MIGRATION_SERVICE_ID: ${{ vars.RAILWAY_MIGRATION_SERVICE_ID }}
       RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
       RAILWAY_API_ORIGIN: ${{ vars.RAILWAY_API_ORIGIN }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
@@ -99,7 +100,7 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
-          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
+          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_MIGRATION_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing $name in the $DEPLOYMENT_ENVIRONMENT GitHub environment"
               exit 1
@@ -149,43 +150,49 @@ jobs:
           DEPLOYMENT_MESSAGE: GitHub Actions run ${{ github.run_id }} ${{ github.sha }}
         run: |
           set -euo pipefail
-          railway_status=0
-          railway up --ci \
-            --project "$RAILWAY_PROJECT_ID" \
-            --environment "$RAILWAY_ENVIRONMENT_ID" \
-            --service "$RAILWAY_SERVICE_ID" \
-            --message "$DEPLOYMENT_MESSAGE" || railway_status=$?
-
-          for attempt in $(seq 1 60); do
-            deployments="$(railway deployment list --json --limit 50 \
-              --service "$RAILWAY_SERVICE_ID" \
+          test "$RAILWAY_MIGRATION_SERVICE_ID" != "$RAILWAY_SERVICE_ID"
+          deploy_service() {
+            local service_id="$1"
+            railway_status=0
+            railway up --ci \
+              --project "$RAILWAY_PROJECT_ID" \
               --environment "$RAILWAY_ENVIRONMENT_ID" \
-              --project "$RAILWAY_PROJECT_ID")"
-            deployment="$(jq -c --arg message "$DEPLOYMENT_MESSAGE" '[.[] | select(.meta.cliMessage == $message)][0] // empty' <<< "$deployments")"
-            if [[ -n "$deployment" ]]; then
-              deployment_id="$(jq -r '.id' <<< "$deployment")"
-              deployment_status="$(jq -r '.status' <<< "$deployment")"
-              echo "deployment_id=$deployment_id" >> "$GITHUB_OUTPUT"
-              echo "- Railway deployment: $deployment_id ($deployment_status)" >> "$GITHUB_STEP_SUMMARY"
-              case "$deployment_status" in
-                SUCCESS)
-                  if [[ "$railway_status" -eq 0 ]]; then exit 0; fi
-                  echo '::error::Railway reported success but its CLI returned a failure.'
-                  exit 1
-                  ;;
-                FAILED|CRASHED|REMOVED)
-                  echo "::error::Railway deployment ended with $deployment_status."
-                  exit 1
-                  ;;
-              esac
-            elif [[ "$railway_status" -ne 0 ]]; then
-              echo '::error::Railway CLI failed before a deployment record appeared.'
-              exit 1
-            fi
-            sleep 10
-          done
-          echo '::error::Timed out waiting for the Railway deployment to become healthy.'
-          exit 1
+              --service "$service_id" \
+              --message "$DEPLOYMENT_MESSAGE" || railway_status=$?
+
+            for attempt in $(seq 1 60); do
+              deployments="$(railway deployment list --json --limit 50 \
+                --service "$service_id" \
+                --environment "$RAILWAY_ENVIRONMENT_ID" \
+                --project "$RAILWAY_PROJECT_ID")"
+              deployment="$(jq -c --arg message "$DEPLOYMENT_MESSAGE" '[.[] | select(.meta.cliMessage == $message)][0] // empty' <<< "$deployments")"
+              if [[ -n "$deployment" ]]; then
+                deployment_id="$(jq -r '.id' <<< "$deployment")"
+                deployment_status="$(jq -r '.status' <<< "$deployment")"
+                if [[ "$service_id" == "$RAILWAY_SERVICE_ID" ]]; then echo "deployment_id=$deployment_id" >> "$GITHUB_OUTPUT"; fi
+                echo "- Railway deployment: $deployment_id ($deployment_status)" >> "$GITHUB_STEP_SUMMARY"
+                case "$deployment_status" in
+                  SUCCESS)
+                    if [[ "$railway_status" -eq 0 ]]; then return 0; fi
+                    echo '::error::Railway reported success but its CLI returned a failure.'
+                    exit 1
+                    ;;
+                  FAILED|CRASHED|REMOVED)
+                    echo "::error::Railway deployment ended with $deployment_status."
+                    exit 1
+                    ;;
+                esac
+              elif [[ "$railway_status" -ne 0 ]]; then
+                echo '::error::Railway CLI failed before a deployment record appeared.'
+                exit 1
+              fi
+              sleep 10
+            done
+            echo '::error::Timed out waiting for the Railway deployment to become healthy.'
+            exit 1
+          }
+          deploy_service "$RAILWAY_MIGRATION_SERVICE_ID"
+          deploy_service "$RAILWAY_SERVICE_ID"
 
       - name: Deploy Vercel frontend
         id: vercel

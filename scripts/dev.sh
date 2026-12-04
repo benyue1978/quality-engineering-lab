@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export DATABASE_URL="${DATABASE_URL:-postgresql://lab:local-lab@127.0.0.1:${POSTGRES_PORT:-54329}/lab}"
+export DATABASE_URL="${DATABASE_URL:-postgresql://lab_runtime:local-runtime@127.0.0.1:${POSTGRES_PORT:-54329}/lab}"
 export PORT="${BACKEND_PORT:-3000}"
 export API_URL="${API_URL:-http://127.0.0.1:$PORT}"
 
 docker compose up -d --wait postgres
 pnpm --filter @lab/database build
-pnpm --filter @lab/database run init
+docker compose run --rm --build db-init
+unset DB_INIT_DATABASE_URL
 
 pnpm --filter @lab/backend dev &
 backend_pid=$!
