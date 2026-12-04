@@ -69,6 +69,6 @@ docker compose --profile test stop postgres-test
 - Playwright writes HTML, JUnit, and failure diagnostics under `artifacts/playwright/`. Each Compose run writes its own report directory, including the outage suite and Allure report. For tests run from the host, `pnpm report` generates Allure from the local Playwright results.
 - Compose logs and service states are captured in `artifacts/compose/`.
 
-A branch push runs the quick tests. Pull requests to `main`, changes on `main`, and manually dispatched runs also build and run Compose integration. The `Pre-deployment validation` job requires both stages to succeed. Actions summaries show stage outcomes and upload available artifacts for 14 days. This workflow ends before cloud deployment. The cloud merge and release gates are described in the [iteration specification](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md).
+A branch push runs the quick tests. Pull requests to `main` and pushes to `main` run Compose integration, then deploy to `cloud-dev` or `demo` and run read-only smoke checks. The `Merge gate` requires all applicable stages to succeed. Actions summaries record the tested revision, deployment URLs, stage outcomes, and available artifacts for 14 days. Configure `Merge gate` as a required status check for `main`.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for workspace ownership, migration design, and the planned cloud topology.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for workspace ownership, migration design, and the cloud topology.

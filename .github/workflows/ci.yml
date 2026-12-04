@@ -1,4 +1,4 @@
-name: CI
+name: CI and deployment
 
 on:
   push:
@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  deployments: write
 
 jobs:
   quick:
@@ -63,22 +64,209 @@ jobs:
             if [[ -n "$REPORT_URL" ]]; then echo "- [compose-results]($REPORT_URL)"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  local-ci-gate:
-    name: Pre-deployment validation
-    if: always()
+  deploy:
+    name: Deploy and smoke cloud environment
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     needs: [quick, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'cloud-dev' || 'demo' }}
+    concurrency:
+      group: qel-deploy-${{ github.event_name == 'pull_request' && 'cloud-dev' || 'demo' }}
+      cancel-in-progress: false
+    env:
+      DEPLOYMENT_ENVIRONMENT: ${{ github.event_name == 'pull_request' && 'cloud-dev' || 'demo' }}
+      RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+      RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+      RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
+      RAILWAY_API_ORIGIN: ${{ vars.RAILWAY_API_ORIGIN }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Validate deployment environment
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in RAILWAY_TOKEN VERCEL_TOKEN RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing $name in the $DEPLOYMENT_ENVIRONMENT GitHub environment"
+              exit 1
+            fi
+          done
+          node --input-type=module -e '
+            const url = new URL(process.env.RAILWAY_API_ORIGIN)
+            if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+              throw new Error("RAILWAY_API_ORIGIN must be an HTTPS origin")
+            }
+          '
+          {
+            echo '## Cloud deployment'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- GitHub environment: $DEPLOYMENT_ENVIRONMENT"
+            echo '- Railway and Vercel credentials: available (values not printed)'
+            echo "- Railway API: $RAILWAY_API_ORIGIN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm main revision is still current
+        if: env.DEPLOYMENT_ENVIRONMENT == 'demo'
+        run: |
+          set -euo pipefail
+          remote_sha="$(git ls-remote origin refs/heads/main | awk '{ print $1 }')"
+          if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Queued main revision $GITHUB_SHA is no longer the latest main commit ($remote_sha); refusing to deploy it."
+            exit 1
+          fi
+
+      - name: Install deployment CLIs
+        run: npm install --global @railway/cli@5.77.1 vercel@62.2.0
+
+      - name: Deploy Railway backend and wait for readiness
+        id: railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          DEPLOYMENT_MESSAGE: GitHub Actions run ${{ github.run_id }} ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          railway_status=0
+          railway up --ci \
+            --project "$RAILWAY_PROJECT_ID" \
+            --environment "$RAILWAY_ENVIRONMENT_ID" \
+            --service "$RAILWAY_SERVICE_ID" \
+            --message "$DEPLOYMENT_MESSAGE" || railway_status=$?
+
+          for attempt in $(seq 1 60); do
+            deployments="$(railway deployment list --json --limit 50 \
+              --service "$RAILWAY_SERVICE_ID" \
+              --environment "$RAILWAY_ENVIRONMENT_ID" \
+              --project "$RAILWAY_PROJECT_ID")"
+            deployment="$(jq -c --arg message "$DEPLOYMENT_MESSAGE" '[.[] | select(.meta.cliMessage == $message)][0] // empty' <<< "$deployments")"
+            if [[ -n "$deployment" ]]; then
+              deployment_id="$(jq -r '.id' <<< "$deployment")"
+              deployment_status="$(jq -r '.status' <<< "$deployment")"
+              echo "deployment_id=$deployment_id" >> "$GITHUB_OUTPUT"
+              echo "- Railway deployment: $deployment_id ($deployment_status)" >> "$GITHUB_STEP_SUMMARY"
+              case "$deployment_status" in
+                SUCCESS)
+                  if [[ "$railway_status" -eq 0 ]]; then exit 0; fi
+                  echo '::error::Railway reported success but its CLI returned a failure.'
+                  exit 1
+                  ;;
+                FAILED|CRASHED|REMOVED)
+                  echo "::error::Railway deployment ended with $deployment_status."
+                  exit 1
+                  ;;
+              esac
+            elif [[ "$railway_status" -ne 0 ]]; then
+              echo '::error::Railway CLI failed before a deployment record appeared.'
+              exit 1
+            fi
+            sleep 10
+          done
+          echo '::error::Timed out waiting for the Railway deployment to become healthy.'
+          exit 1
+
+      - name: Deploy Vercel frontend
+        id: vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          deploy_args=(deploy --yes --non-interactive --no-color
+            --scope "$VERCEL_SCOPE"
+            --project "$VERCEL_PROJECT_ID"
+            --token "$VERCEL_TOKEN"
+            --build-env "RAILWAY_API_ORIGIN=$RAILWAY_API_ORIGIN"
+            --meta "github_sha=$GITHUB_SHA"
+            --meta "github_run_id=$GITHUB_RUN_ID")
+          if [[ "$DEPLOYMENT_ENVIRONMENT" == 'demo' ]]; then
+            deploy_args+=(--prod)
+          fi
+          deployment_url="$(vercel "${deploy_args[@]}")"
+          node --input-type=module -e '
+            const url = new URL(process.argv[1])
+            if (url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app")) {
+              throw new Error("Vercel CLI did not return a deployment URL")
+            }
+          ' "$deployment_url"
+          echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
+          echo "- Vercel deployment: $deployment_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Playwright browser
+        run: pnpm --filter @lab/testing exec playwright install --with-deps chromium
+
+      - name: Run read-only cloud smoke tests
+        id: smoke
+        env:
+          BASE_URL: ${{ steps.vercel.outputs.url }}
+          API_URL: ${{ vars.RAILWAY_API_ORIGIN }}
+          TEST_ENVIRONMENT: ${{ github.event_name == 'pull_request' && 'cloud-dev' || 'demo' }}
+        run: pnpm test:smoke
+
+      - id: reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloud-smoke-results-${{ github.run_id }}
+          path: artifacts/playwright/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+          RAILWAY_DEPLOYMENT_ID: ${{ steps.railway.outputs.deployment_id }}
+          VERCEL_DEPLOYMENT_URL: ${{ steps.vercel.outputs.url }}
+          DEPLOY_OUTCOME: ${{ steps.railway.outcome }}
+          VERCEL_OUTCOME: ${{ steps.vercel.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo '## Cloud deployment result'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Environment: $DEPLOYMENT_ENVIRONMENT"
+            echo "- Railway deploy/readiness: ${DEPLOY_OUTCOME:-not run}"
+            echo "- Railway deployment ID: ${RAILWAY_DEPLOYMENT_ID:-not available}"
+            echo "- Vercel deployment: ${VERCEL_OUTCOME:-not run}"
+            echo "- Vercel URL: ${VERCEL_DEPLOYMENT_URL:-not available}"
+            echo "- Read-only smoke: ${SMOKE_OUTCOME:-not run}"
+            if [[ -n "$REPORT_URL" ]]; then echo "- [cloud-smoke-results]($REPORT_URL)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  merge-gate:
+    name: Merge gate
+    if: always()
+    needs: [quick, compose, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       QUICK_RESULT: ${{ needs.quick.result }}
       COMPOSE_RESULT: ${{ needs.compose.result }}
+      CLOUD_DEV_RESULT: ${{ github.event_name == 'pull_request' && needs.deploy.result || 'skipped' }}
+      DEMO_RESULT: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result || 'skipped' }}
     steps:
-      - name: Require successful prerequisite checks
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - name: Require every applicable stage to succeed
         run: |
           {
-            echo '## Pre-deployment validation'
+            echo '## Merge gate'
             echo "- Revision: $GITHUB_SHA"
             echo "- Quick tests: $QUICK_RESULT"
             echo "- Compose integration: $COMPOSE_RESULT"
+            if [[ "$GITHUB_EVENT_NAME" == 'pull_request' ]]; then echo "- Cloud-dev deployment and smoke: $CLOUD_DEV_RESULT"; fi
+            if [[ "$GITHUB_EVENT_NAME" == 'push' && "$GITHUB_REF" == 'refs/heads/main' ]]; then echo "- Demo deployment and smoke: $DEMO_RESULT"; fi
           } >> "$GITHUB_STEP_SUMMARY"
-          test "$QUICK_RESULT" = success && test "$COMPOSE_RESULT" = success
+          node scripts/deployment-gate.mjs
