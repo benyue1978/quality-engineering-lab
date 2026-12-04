@@ -51,12 +51,12 @@ The deployment job requires both prior stages to succeed and runs inside a GitHu
 The job then:
 
 1. Deploys the private Railway migration service with `railway up --ci`.
-2. Waits for the migration service to reach SUCCESS after its pre-deploy command applies the checked-in migrations, then deploys the backend.
-3. Polls the new Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
+2. Waits for its start command to apply the checked-in migrations and exit successfully, then deploys the backend.
+3. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
 4. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
 5. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
 
-`.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, and its pre-deploy command. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
+`.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, its one-shot start command, and a `NEVER` restart policy. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
 
 The cloud smoke suite checks that the backend health endpoint returns a healthy response and that the Vercel `/health` page successfully uses same-origin `/api/health`. It does not mutate application data. The Playwright runner receives `BASE_URL` and `API_URL`; for protected Vercel deployments it also sends the automation-bypass headers and cookie-setting header.
 
