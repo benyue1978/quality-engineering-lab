@@ -37,7 +37,7 @@ While the stack runs, open [the Compose health page](http://127.0.0.1:8080/healt
 | `DATABASE_URL` | Explicit PostgreSQL URL for database commands and direct backend startup. `pnpm dev` defaults to the local Compose database. |
 | `BASE_URL` | Live frontend URL for Playwright. Defaults to the Vite server. |
 | `API_URL` | API origin for Playwright or the Vite proxy. Defaults to the local Fastify origin. |
-| `TEST_DATABASE_URL` | Disposable PostgreSQL server for the database integration suite. |
+| `TEST_DATABASE_URL` | Administrative URL for the disposable Compose postgres-test service, which provisions the two local test logins. |
 
 The Compose database credentials are intended for local use. For deployment, each environment needs its own database and platform-managed credentials. Run schema changes through `pnpm db:migrate` with the intended database URL. `pnpm db:seed:reference` applies the local reference marker idempotently.
 
@@ -74,3 +74,36 @@ A branch push runs the quick tests. Pull requests to `main` and pushes to `main`
 See [CI/CD Overview](docs/ci-cd.md) for the workflow stages, GitHub Environment configuration, deployment sequence, local reproduction commands, and recent rollout findings.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for workspace ownership, migration design, and the cloud topology.
+
+### PostgreSQL identities and rotation
+
+Fresh Compose volumes provision two development-only logins. For an existing local volume created before Issue #4, connect as the database administrator, create the two logins with the passwords in `database/provisioning/local.sql`, apply `database/provisioning/permissions.sql` to the application database, then follow the ownership transfer below before running `pnpm run up`. The volume can stay in place.
+
+For each Railway environment, use an administrative psql session on the private network. Keep PostgreSQL TCP proxying disabled. Create the logins once and use psql's interactive password prompts with independently generated secrets.
+
+```sql
+CREATE ROLE lab_migrator LOGIN;
+CREATE ROLE lab_runtime LOGIN;
+\password lab_migrator
+\password lab_runtime
+\i database/provisioning/permissions.sql
+```
+
+On an existing installation, transfer the existing application objects as administrator before the first split-identity release. Run the following only for objects already present. Leave unrelated objects under their current owners.
+
+```sql
+ALTER TABLE public.health_check OWNER TO lab_migrator;
+ALTER SCHEMA drizzle OWNER TO lab_migrator;
+ALTER TABLE drizzle.__drizzle_migrations OWNER TO lab_migrator;
+```
+
+The Railway project has a private `database-migrations` service managed by `.railway/railway.ts`. Its start command applies the checked-in migrations and exits before the backend is deployed. The `NEVER` restart policy prevents Railway from retrying a failed migration automatically. Set a service-scoped `DATABASE_URL` secret on the migration service and backend in each Railway environment, using the private hostname and each service's own login. Remove legacy administrative URLs and shared database secret references from both services. For rotation, change one login at a time with `\password`, replace that service's secret, redeploy it, and verify a fresh connection. Coordinate the change in a maintenance window because new connections using the old password fail immediately. Rotate the legacy credential after its other consumers have been updated. Keep passwords and URLs out of command arguments, shell tracing, and reports.
+
+Connect as the runtime login using a private psql service profile and check effective access after migration. The first column should be true and the others false. Repeat the read-only HTTP smoke check against `/api/health` after runtime rotation.
+
+```sql
+SELECT has_table_privilege(current_user, 'public.health_check', 'SELECT') AS health_read,
+       has_table_privilege(current_user, 'public.health_check', 'UPDATE') AS health_write,
+       has_schema_privilege(current_user, 'public', 'CREATE') AS public_ddl,
+       has_schema_privilege(current_user, 'drizzle', 'USAGE') AS metadata_access;
+```

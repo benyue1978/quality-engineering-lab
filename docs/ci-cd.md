@@ -50,13 +50,13 @@ The deployment job requires both prior stages to succeed and runs inside a GitHu
 
 The job then:
 
-1. Deploys the selected Railway backend service with `railway up --ci`.
-2. Runs the checked-in database migrations through Railway's `preDeployCommand`.
-3. Polls the new Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
+1. Deploys the private Railway migration service with `railway up --ci`.
+2. Waits for its start command to apply the checked-in migrations and exit successfully, then deploys the backend.
+3. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
 4. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
 5. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
 
-`railway.toml` configures the backend Dockerfile, migration command, `/api/health` health-check path, 120-second health-check timeout, and restart behavior. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
+`.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, its one-shot start command, and a `NEVER` restart policy. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
 
 The cloud smoke suite checks that the backend health endpoint returns a healthy response and that the Vercel `/health` page successfully uses same-origin `/api/health`. It does not mutate application data. The Playwright runner receives `BASE_URL` and `API_URL`; for protected Vercel deployments it also sends the automation-bypass headers and cookie-setting header.
 
@@ -75,6 +75,7 @@ Required variables in each environment:
 
 - `RAILWAY_PROJECT_ID`
 - `RAILWAY_ENVIRONMENT_ID`
+- `RAILWAY_MIGRATION_SERVICE_ID` (dedicated private migration service managed by `.railway/railway.ts`, with no public domain)
 - `RAILWAY_SERVICE_ID`
 - `RAILWAY_API_ORIGIN`
 - `VERCEL_PROJECT_ID`

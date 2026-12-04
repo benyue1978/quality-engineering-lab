@@ -70,7 +70,7 @@ Drizzle maintains the typed schema and generates migrations. Apply the same orde
 - **Demo data** is prepared by an explicit, repeatable command for manual exploration.
 - **Test data** uses fixtures or factories and unique identifiers, isolated tenants, or disposable databases. Each test run owns its cleanup.
 
-Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any required local reference seed, then exits. The API starts only when initialization succeeds. Railway runs migrations before activating a release. A failed migration blocks that release. Demo and test seeds run only through explicit commands against their intended environments.
+Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any required local reference seed, then exits. The API starts only when initialization succeeds. GitHub Actions deploys Railway's one-shot migration service and waits for it to finish successfully before deploying the backend. A failed migration blocks that release. Demo and test seeds run only through explicit commands against their intended environments.
 
 ## 6. Runtime environments
 
@@ -79,7 +79,7 @@ Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any r
 | Frontend | Vite CLI | Nginx container | Vercel |
 | Backend | Fastify local process | Node.js container | Railway |
 | PostgreSQL | Local container | Container with a health check | Railway PostgreSQL on a private network |
-| Migrations | pnpm command | One-shot `db-init` container | Railway pre-deploy command |
+| Migrations | pnpm command | One-shot `db-init` container | Dedicated Railway service runs the migration command and exits |
 | API routing | Vite proxy | Nginx proxy | Vercel rewrite |
 | Unit and component tests | Vitest | Vitest in CI or the runner container | Release prerequisite |
 | API and browser tests | Playwright CLI | Independent runner container | External runner targeting deployed URLs |

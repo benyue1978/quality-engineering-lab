@@ -42,7 +42,7 @@ The root interface covers development startup, Compose startup and teardown, mig
 | Push to any branch | Run frontend and backend unit tests and frontend component tests for the pushed tip | Fast feedback on the branch |
 | PR to `main` | Run quick tests, type checks and lint, build images, start the Compose stack, and run database, API, and browser checks | Only a successful Compose stage permits a cloud development deployment |
 | PR Compose success | Deploy the tested revision to cloud development, then run the cloud API and browser checks | The required `Merge gate` check passes only after all PR stages succeed |
-| Push to `main` after merge | Run quick checks and the full Compose suite on the actual merged SHA, deploy to the demo environment, and run cloud smoke | Pre-deploy failure blocks deployment. A failed deployment or smoke check fails the release workflow. |
+| Push to `main` after merge | Run quick checks and the full Compose suite on the actual merged SHA, deploy to the demo environment, and run cloud smoke | Migration failure blocks the backend deployment. A failed deployment or smoke check fails the release workflow. |
 
 Configure GitHub to require a PR and the stable `Merge gate` check for `main`. Require the PR to be up to date with `main` before merging so a changed base is tested again. The gate evaluates every prerequisite and treats failure, cancellation, or a skipped required stage as a failed result. GitHub auto-merge can merge a ready PR after its requirements pass. Cloud deployment credentials are available only to trusted deployment jobs. Fork PRs can run credential-free checks and require a maintainer-controlled branch before the cloud gate can run.
 
@@ -50,7 +50,7 @@ Configure GitHub to require a PR and the stable `Merge gate` check for `main`. R
 
 Cloud development and demo each have their own Vercel deployment target, Railway API, and Railway PostgreSQL database. GitHub Actions triggers both vendors explicitly. Disable platform Git-triggered deployments for these targets to keep deployment ordering under the workflow.
 
-For a given revision, Actions deploys the Railway API first. Its pre-deploy command applies the repository migrations using the Railway private network. Migration or readiness failure stops that deploy. Actions waits for the intended backend deployment to be active, then deploys the Vercel frontend with its rewrite pointing to that environment's Railway API. Smoke uses the frontend deployment URL and confirms the backend deployment identity before testing. Actions records the tested SHA, deployment IDs, and URLs.
+For a given revision, Actions first deploys the private Railway migration service. Its start command applies the repository migrations using the Railway private network, then exits. Actions waits for that deployment to succeed before deploying the Railway API. Migration failure stops the release. Actions waits for the intended backend deployment to be active, then deploys the Vercel frontend with its rewrite pointing to that environment's Railway API. Smoke uses the frontend deployment URL and confirms the backend deployment identity before testing. Actions records the tested SHA, deployment IDs, and URLs.
 
 The shared cloud development environment serializes deployment, readiness polling, and tests as one job group. Later PR runs queue while the active verification finishes. The demo environment uses a separate serialized group and checks that a queued revision is still eligible for release before it deploys. Smoke failure after activation marks the release failed. Recovery in this iteration is a corrected redeploy or platform rollback, with database schema compatibility considered before rollback.
 
@@ -74,5 +74,5 @@ The shared cloud development environment serializes deployment, readiness pollin
 - [GitHub required status checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 - [GitHub Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency)
 - [Vercel Git deployment configuration](https://vercel.com/docs/project-configuration/git-configuration)
-- [Railway pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command)
+- [Railway deployment lifecycle](https://docs.railway.com/deployments/reference)
 - [Railway health checks](https://docs.railway.com/deployments/healthchecks)

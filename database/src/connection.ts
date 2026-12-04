@@ -6,16 +6,22 @@ export async function withDatabaseClient<T>(operation: (client: pg.Client) => Pr
     throw new Error("DATABASE_URL is required.");
   }
 
-  const client = new pg.Client({
-    connectionString,
-    connectionTimeoutMillis: 5_000,
-    statement_timeout: 30_000,
-  });
-
   try {
-    await client.connect();
-    return await operation(client);
-  } finally {
-    await client.end();
+    const client = new pg.Client({
+      connectionString,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 30_000,
+    });
+
+    try {
+      await client.connect();
+      return await operation(client);
+    } finally {
+      await client.end();
+    }
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    const reason = typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? code : "unknown";
+    throw new Error(`Database operation failed (${reason}). Check connectivity, credentials, and schema permissions.`);
   }
 }

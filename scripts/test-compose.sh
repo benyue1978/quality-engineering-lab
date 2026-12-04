@@ -9,7 +9,7 @@ mkdir -p artifacts/compose artifacts/playwright
 report_dir="$(mktemp -d artifacts/playwright/compose-XXXXXXXX)"
 
 compose() {
-  DB_INIT_DATABASE_URL=postgresql://lab:local-lab@postgres:5432/lab \
+  DB_INIT_DATABASE_URL=postgresql://lab_migrator:local-migrate@postgres:5432/lab \
     docker compose --project-name "$project" --profile test "$@"
 }
 
@@ -51,7 +51,7 @@ if [[ "$system_status" -ne 0 ]]; then
 fi
 
 broken_init() {
-  DB_INIT_DATABASE_URL=postgresql://lab:local-lab@postgres:5432/missing_database \
+  DB_INIT_DATABASE_URL=postgresql://lab_migrator:local-migrate@postgres:5432/missing_database \
     docker compose --project-name "$failure_project" "$@"
 }
 
