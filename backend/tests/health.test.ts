@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { buildApp } from '../src/app.ts'
+
+let app: FastifyInstance | undefined
+
+afterEach(async () => {
+  await app?.close()
+})
+
+describe('GET /api/health', () => {
+  it('returns a non-cacheable success when the database marker exists', async () => {
+    app = await buildApp({ hasHealthMarker: async () => true })
+
+    const response = await app.inject('/api/health')
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toEqual({ status: 'healthy' })
+  })
+
+  it('returns a non-cacheable unavailable response when the database marker is missing', async () => {
+    app = await buildApp({ hasHealthMarker: async () => false })
+
+    const response = await app.inject('/api/health')
+
+    expect(response.statusCode).toBe(503)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toEqual({ status: 'unavailable' })
+  })
+
+  it('keeps database errors out of the public response', async () => {
+    app = await buildApp({
+      hasHealthMarker: async () => {
+        throw new Error('Internal database error')
+      },
+    })
+
+    const response = await app.inject('/api/health')
+
+    expect(response.statusCode).toBe(503)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toEqual({ status: 'unavailable' })
+  })
+})
+
+it('publishes both response schemas in OpenAPI', async () => {
+  app = await buildApp({ hasHealthMarker: async () => true })
+
+  const response = await app.inject('/api/openapi.json')
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    openapi: '3.0.3',
+    paths: {
+      '/api/health': {
+        get: {
+          responses: {
+            200: { content: { 'application/json': { schema: { properties: { status: { enum: ['healthy'] } } } } } },
+            503: { content: { 'application/json': { schema: { properties: { status: { enum: ['unavailable'] } } } } } },
+          },
+        },
+      },
+    },
+  })
+})

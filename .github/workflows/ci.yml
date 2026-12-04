@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    name: Quick tests
+    uses: ./.github/workflows/quick.yml
+
+  compose:
+    name: Compose integration
+    needs: quick
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: lint
+        run: pnpm lint
+      - id: build
+        run: pnpm build
+      - id: types
+        run: pnpm typecheck
+      - id: integration
+        run: pnpm test:compose
+      - id: reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-results
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+          LINT_RESULT: ${{ steps.lint.outcome }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          TYPES_RESULT: ${{ steps.types.outcome }}
+          INTEGRATION_RESULT: ${{ steps.integration.outcome }}
+        run: |
+          {
+            echo '## Compose integration'
+            echo '- Environment: disposable Docker Compose stack'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Lint: ${LINT_RESULT:-not run}"
+            echo "- Build: ${BUILD_RESULT:-not run}"
+            echo "- Type check: ${TYPES_RESULT:-not run}"
+            echo "- Database, API, and browser checks: ${INTEGRATION_RESULT:-not run}"
+            if [[ -n "$REPORT_URL" ]]; then echo "- [compose-results]($REPORT_URL)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  local-ci-gate:
+    name: Pre-deployment validation
+    if: always()
+    needs: [quick, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      QUICK_RESULT: ${{ needs.quick.result }}
+      COMPOSE_RESULT: ${{ needs.compose.result }}
+    steps:
+      - name: Require successful prerequisite checks
+        run: |
+          {
+            echo '## Pre-deployment validation'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Quick tests: $QUICK_RESULT"
+            echo "- Compose integration: $COMPOSE_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$QUICK_RESULT" = success && test "$COMPOSE_RESULT" = success
