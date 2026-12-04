@@ -1,0 +1,155 @@
+# Quality Engineering Lab Architecture
+
+**Repository:** `quality-engineering-lab`
+
+Quality Engineering Lab is a full-stack quality engineering lab that runs locally and uses containers as its default distribution format. A small, stateful Issue Tracker demonstrates test layers, quality gates, and continuous delivery. This document records architecture decisions. The [Iteration 1 Engineering Foundation](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md) defines the health-only first iteration and its release workflow.
+
+## 1. Goals and principles
+
+- Use a realistic Issue Tracker to exercise frontend, API, database, and cross-layer tests.
+- Demonstrate the feedback loop from component tests through API tests to browser regression. Each layer should assert behavior appropriate to its boundary.
+- Reuse build artifacts, database migrations, and test commands across development, Compose, CI, and cloud deployment where practical.
+- Support full local development and validation without cloud accounts.
+- Use established reporting tools for execution results, diagnostics, and trends.
+- Define workspaces around independent dependencies and scripts. Keep shared orchestration at the root and component configuration within its owning workspace.
+
+## 2. Architecture decisions
+
+| Area | Decision |
+| --- | --- |
+| Monorepo | pnpm workspaces |
+| Workspaces | `frontend`, `backend`, `database`, and `testing` |
+| Frontend | React, Vite, React Router, TypeScript, Vitest, and React Testing Library |
+| Frontend delivery | Nginx serves static assets in Compose. Vercel hosts the cloud frontend. |
+| Backend | Fastify, TypeScript, REST, OpenAPI, and Vitest |
+| Backend delivery | Node.js container in Compose and Railway in the cloud |
+| Database | Standard PostgreSQL, hosted on Railway's private network in the cloud |
+| Schema and migrations | Drizzle ORM and Drizzle Kit, with checked-in, versioned SQL migrations |
+| Environment orchestration | Root `compose.yaml` |
+| Cross-process tests | Independent Playwright CLI and container runner |
+| Reports | Playwright HTML, JUnit, Allure Report 3, and separate Vitest coverage |
+| CI/CD | GitHub Actions coordinates quality gates and deploys to Railway and Vercel |
+| Shared operations code | Add `devops/` as a regular directory when shared scripts need a home |
+
+Vite fits a static frontend backed by a separate Fastify API and shares its configuration model with Vitest. Railway PostgreSQL keeps the database alongside the API on a private network. Standard PostgreSQL supplies the persistence this application needs.
+
+## 3. Repository boundaries
+
+The following layout describes ownership as the project grows.
+
+```text
+quality-engineering-lab/
+├── frontend/          # React source and tests, Vite, Vitest, Nginx, Docker, Vercel
+├── backend/           # Fastify source and tests, OpenAPI, Docker, Railway
+├── database/          # Schema, migrations, seed, Drizzle configuration, db-init
+├── testing/           # Playwright API and browser specs, fixtures, runner
+├── .github/workflows/ # Repository-wide CI and deployment orchestration
+├── compose.yaml
+├── pnpm-workspace.yaml
+├── pnpm-lock.yaml
+├── package.json      # Shared commands
+├── README.md
+└── ARCHITECTURE.md
+```
+
+Each workspace owns its builds, tests, and deployment configuration. The pipeline coordinates those commands so developers can reproduce checks locally. Add Playwright fixtures, factories, page objects, and API clients as tests need them.
+
+## 4. Application and request path
+
+The Issue Tracker is a single application. Its frontend calls the documented Fastify REST API, which accesses PostgreSQL through Drizzle. The browser uses same-origin `/api` URLs. Vite forwards them to the local API in development, Nginx proxies them inside Compose, and Vercel rewrites them to Railway in the cloud.
+
+The independent Playwright runner receives `BASE_URL` and `API_URL`. External runs connect through reachable application URLs and can run outside the application container network.
+
+When the project introduces sessions, use a maintained cookie session library. Use `HttpOnly`, `Secure` over HTTPS, and an appropriate `SameSite` policy. Protect state-changing requests against CSRF and constrain allowed origins. Keep application database credentials, migration credentials, session secrets, and deployment credentials in environment variables or platform secrets, outside the repository and published reports.
+
+## 5. Database, schema changes, and seeds
+
+Drizzle maintains the typed schema and generates migrations. Apply the same ordered, versioned SQL migration files in development, CI, and cloud deployments. Keep schema changes in a dedicated migration command. Application startup uses the existing schema. Serialize migrations and use expand/contract changes when versions overlap during rollout. The runtime database account has the permissions it needs to serve requests. The migration identity owns schema changes.
+
+- **Reference data** consists of fixed baseline records. Reference seeds can run repeatedly with the same result.
+- **Demo data** is prepared by an explicit, repeatable command for manual exploration.
+- **Test data** uses fixtures or factories and unique identifiers, isolated tenants, or disposable databases. Each test run owns its cleanup.
+
+Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any required local reference seed, then exits. The API starts only when initialization succeeds. Railway runs migrations before activating a release. A failed migration blocks that release. Demo and test seeds run only through explicit commands against their intended environments.
+
+## 6. Runtime environments
+
+| Capability | Development | Compose and CI | Cloud |
+| --- | --- | --- | --- |
+| Frontend | Vite CLI | Nginx container | Vercel |
+| Backend | Fastify local process | Node.js container | Railway |
+| PostgreSQL | Local container | Container with a health check | Railway PostgreSQL on a private network |
+| Migrations | pnpm command | One-shot `db-init` container | Railway pre-deploy command |
+| API routing | Vite proxy | Nginx proxy | Vercel rewrite |
+| Unit and component tests | Vitest | Vitest in CI or the runner container | Release prerequisite |
+| API and browser tests | Playwright CLI | Independent runner container | External runner targeting deployed URLs |
+| Reports | Local result files | GitHub Actions Artifacts | GitHub Actions Artifacts and optional sanitized history on GitHub Pages |
+
+The full Compose dependency chain is PostgreSQL ready → `db-init` succeeds → backend ready → frontend available. PostgreSQL has a persistent volume for local use. The fifth service role, the test runner, starts on demand. Four workspaces own the five roles. Developers can also run the frontend and backend locally with PostgreSQL in a container.
+
+## 7. Test strategy
+
+| Layer | Tool and ownership | Assertions |
+| --- | --- | --- |
+| Unit and component | Vitest in frontend and backend, with React Testing Library for frontend components | Pure logic, components, hooks, and backend services |
+| Database integration | Database workspace against real PostgreSQL | Migrations, data constraints, and database behavior |
+| API | Playwright request client in the testing workspace | HTTP contract, validation, status codes, permissions, and business rules |
+| Browser and E2E | Playwright in the testing workspace | Browser behavior and critical flows through the application |
+| Smoke | Tagged Playwright tests | Availability and essential behavior after deployment |
+| Regression | Playwright tags, projects, and filters | The selected regression suite |
+
+A business scenario can appear at multiple layers with different assertions. For example, an issue assignment can exercise a rule in unit tests, permissions and validation in API tests, and the user workflow in E2E. Use tags or projects for built-in suite selection. Use Playwright for component scenarios that need real browser behavior.
+
+Report Vitest code coverage by workspace. Track business scenario coverage and test execution results independently. Playwright and Allure report test results. Code coverage describes which code ran.
+
+## 8. Test data and isolation
+
+Centralize test data creation and cleanup in fixtures, factories, and API clients. Use identifiers that isolate runs, workers, and cases. Use disposable databases or dedicated test tenants for destructive scenarios. Run external regression suites against dedicated testing environments. Limit checks on production or public demos to safe operations. Preserve existing demo data and use least-privilege test accounts.
+
+Keep credentials, headers, cookies, personal data, and unpublished content out of public reports. Store raw traces and other diagnostic artifacts in access-controlled, time-limited Actions Artifacts.
+
+## 9. Continuous integration and delivery
+
+GitHub Actions handles checkout, toolchain setup, caching, credentials, and artifact upload. Root and workspace commands handle the repeatable parts of validation. CI installs locked dependencies, checks types and lint, builds the application, validates the Compose lifecycle, runs the applicable test layers, and retains diagnostics even after failure.
+
+The first iteration defines separate branch, PR, and `main` stages in the [engineering foundation specification](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#github-actions-and-quality-gates). GitHub Actions deploys the Vercel frontend and Railway backend after the applicable gates pass. Railway migrations run on the private network and block the backend release on failure. GitHub Actions can check the deployed application without direct database access. Add scheduled regression or GHCR publishing when the project needs them.
+
+## 10. Reports and history
+
+- **Playwright HTML** provides a detailed report for a single run.
+- **JUnit XML** provides structured execution results for CI integrations and summaries.
+- **Playwright trace, failure screenshots, and optional video** provide failure diagnostics.
+- **Allure Report 3** provides execution reports and can support trends across runs.
+- **Vitest coverage** provides separate per-workspace code coverage reports.
+- **GitHub Actions Artifacts** keep execution results, logs, and diagnostics for a defined retention period.
+- **GitHub Pages** can publish reviewed and sanitized static reports or Allure history.
+
+Associate artifacts with the commit, environment, and suite. Show concise results in the Actions summary and upload available evidence from passing and failing runs. If report history is published, serialize updates and preserve existing history when appending the current run. Use these tools directly for reporting and retention.
+
+## 11. Root command interface
+
+The exact scripts will be established during implementation. The planned entry points cover the following operations.
+
+```text
+pnpm dev                 Start the development environment
+pnpm up                  Start the full Compose stack
+pnpm down                Stop Compose
+pnpm build               Build the workspaces
+pnpm test                Run fast workspace tests
+pnpm test:e2e            Run Playwright end-to-end tests
+pnpm test:regression     Run the full regression suite
+pnpm test:smoke          Run the smoke subset
+pnpm test:docker         Run tests in the runner container
+pnpm ci                  Reproduce CI validation locally
+pnpm db:migrate          Apply versioned migrations
+pnpm db:seed:reference   Apply idempotent reference data
+pnpm db:seed:demo        Explicitly prepare demo data
+```
+
+Document each command's target environment and credentials where applicable.
+
+## 12. Delivery milestones
+
+The first iteration establishes the full-stack foundation with a health page, database initialization, local and container execution, layered tests, CI reports, and verified cloud deployments. Its [acceptance criteria](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#acceptance-criteria) govern that iteration. A subsequent milestone adds the first Issue Tracker workflow across UI, API, and database.
+
+Evaluate a shared `devops/` directory, report history publication, GHCR, regression schedules, browser matrices, coverage thresholds, backup and restore, and operational limits as the project grows. Platform configuration, image behavior, test tool compatibility, and end-to-end deployment still require implementation and runtime verification.
