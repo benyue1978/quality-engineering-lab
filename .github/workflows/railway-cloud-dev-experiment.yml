@@ -1,0 +1,59 @@
+name: Railway cloud-dev experiment
+
+on:
+  push:
+    branches: [codex/issue-3-gated-deployments]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-cloud-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy-backend:
+    name: Deploy backend to Railway cloud-dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: cloud-dev
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+      RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+      RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli@5.77.1
+
+      - name: Validate cloud-dev configuration
+        shell: bash
+        run: |
+          for name in RAILWAY_TOKEN RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing $name in the cloud-dev GitHub environment"
+              exit 1
+            fi
+          done
+          {
+            echo '## Railway cloud-dev experiment'
+            echo "- Revision: $GITHUB_SHA"
+            echo '- Railway token: available (value not printed)'
+            echo "- Railway project: $RAILWAY_PROJECT_ID"
+            echo "- Railway environment: $RAILWAY_ENVIRONMENT_ID"
+            echo "- Railway service: $RAILWAY_SERVICE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy backend and wait for Railway result
+        run: >-
+          railway up
+          --project "$RAILWAY_PROJECT_ID"
+          --environment "$RAILWAY_ENVIRONMENT_ID"
+          --service "$RAILWAY_SERVICE_ID"
+          --message "GitHub cloud-dev experiment $GITHUB_SHA"
