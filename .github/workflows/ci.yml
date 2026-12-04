@@ -1,3 +1,4 @@
+# GitHub runs CodeQL separately through repository default setup (see README).
 name: CI and deployment
 
 on:

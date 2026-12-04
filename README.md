@@ -107,3 +107,19 @@ SELECT has_table_privilege(current_user, 'public.health_check', 'SELECT') AS hea
        has_schema_privilege(current_user, 'public', 'CREATE') AS public_ddl,
        has_schema_privilege(current_user, 'drizzle', 'USAGE') AS metadata_access;
 ```
+
+## Pull request review and security scanning
+
+Repository administrators can reproduce the setup for this public repository with the free offerings.
+
+- Install [CodeRabbit](https://github.com/apps/coderabbitai) for this repository and use its default automatic reviews on pull requests targeting `main`. Keep its feedback advisory by leaving CodeRabbit out of required status checks.
+- Install [Socket Security](https://github.com/apps/socket-security) for this repository. On a pull request that changes a supported dependency manifest or lockfile, inspect the Socket pull request alerts check. See [Socket's installation guide](https://docs.socket.dev/docs/socket-for-github-installation).
+- Under repository **Settings → Code security**, enable CodeQL with default setup. GitHub manages the analysis workflow. Inspect the CodeQL results in the pull request checks and findings in the repository Security tab.
+- Secret scanning and push protection are enabled on this repository. Administrators can verify both under **Settings → Code security**. GitHub provides these features for public repositories for free. Private repositories have different licensing requirements. See [GitHub Secret Protection availability](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security).
+
+To verify the active GitHub settings from a checkout with an authenticated GitHub CLI, run:
+
+```sh
+gh api 'repos/{owner}/{repo}/code-scanning/default-setup' --jq '{state, languages, schedule}'
+gh api 'repos/{owner}/{repo}' --jq '.security_and_analysis | {secret_scanning, secret_scanning_push_protection}'
+```
