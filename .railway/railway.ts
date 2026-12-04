@@ -19,10 +19,8 @@ export default defineRailway(() => {
       builder: "DOCKERFILE",
       dockerfilePath: "database/Dockerfile",
     },
-    preDeploy: "node /app/database/src/migrate.ts",
-    deploy: { preDeployTimeoutSeconds: 120 },
-    start: "sleep infinity",
-    replicas: { "asia-southeast1-eqsg3a": 1 },
+    deploy: { restartPolicyType: "NEVER" },
+    start: "node /app/database/src/migrate.ts",
   });
 
   return project("quality-engineering-lab", {
