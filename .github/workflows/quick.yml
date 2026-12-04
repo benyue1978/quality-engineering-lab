@@ -21,6 +21,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - id: deployment-config
+        run: pnpm test:deployment-config
       - id: tests
         run: pnpm test:report
       - id: reports
@@ -35,10 +37,12 @@ jobs:
         env:
           REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
           TEST_RESULT: ${{ steps.tests.outcome }}
+          CONFIG_RESULT: ${{ steps.deployment-config.outcome }}
         run: |
           {
             echo '## Unit and component tests'
             echo '- Environment: GitHub Actions runner'
+            echo "- Deployment configuration checks: ${CONFIG_RESULT:-not run}"
             echo "- Result: ${TEST_RESULT:-not run}"
             echo "- Revision: $GITHUB_SHA"
             if [[ -n "$REPORT_URL" ]]; then echo "- [unit-results]($REPORT_URL)"; fi

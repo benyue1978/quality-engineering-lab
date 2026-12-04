@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 const reportRoot = process.env.TEST_REPORT_ROOT ?? '../artifacts/playwright';
 const artifacts = process.env.TEST_ARTIFACTS_DIR ?? reportRoot;
+const vercelProtectionBypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
 export default defineConfig({
   testDir: './specs',
@@ -23,6 +24,12 @@ export default defineConfig({
   ],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:5173',
+    ...(vercelProtectionBypassSecret && {
+      extraHTTPHeaders: {
+        'x-vercel-protection-bypass': vercelProtectionBypassSecret,
+        'x-vercel-set-bypass-cookie': 'true'
+      }
+    }),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   }
