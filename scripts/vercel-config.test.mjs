@@ -27,6 +27,7 @@ test('requires every PR deployment prerequisite to succeed', () => {
     event: 'pull_request',
     quick: 'success',
     compose: 'success',
+    architecture: 'success',
     cloudDev: 'success',
     demo: 'skipped',
   }
@@ -42,6 +43,7 @@ test('fails the merge gate when any required local stage is not successful', () 
     event: 'pull_request',
     quick: 'success',
     compose: 'success',
+    architecture: 'success',
     cloudDev: 'success',
     demo: 'skipped',
   }
@@ -59,6 +61,7 @@ test('requires demo deployment to succeed for main releases', () => {
     ref: 'refs/heads/main',
     quick: 'success',
     compose: 'success',
+    architecture: 'success',
     cloudDev: 'skipped',
     demo: 'success',
   }
@@ -75,6 +78,7 @@ test('manual validation does not require deployment jobs', () => {
     ref: 'refs/heads/main',
     quick: 'success',
     compose: 'success',
+    architecture: 'success',
     cloudDev: 'skipped',
     demo: 'skipped',
   }), true)
