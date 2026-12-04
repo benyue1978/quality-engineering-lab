@@ -131,6 +131,16 @@ jobs:
       - name: Install deployment CLIs
         run: npm install --global @railway/cli@5.77.1 vercel@62.2.0
 
+      - name: Verify Vercel token and project access
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          vercel project inspect "$VERCEL_PROJECT_ID"
+          --format json
+          --scope "$VERCEL_SCOPE"
+          --token "$VERCEL_TOKEN"
+          > /dev/null
+
       - name: Deploy Railway backend and wait for readiness
         id: railway
         env:
