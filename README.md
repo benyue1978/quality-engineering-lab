@@ -71,4 +71,6 @@ docker compose --profile test stop postgres-test
 
 A branch push runs the quick tests. Pull requests to `main` and pushes to `main` run Compose integration, then deploy to `cloud-dev` or `demo` and run read-only smoke checks. The `Merge gate` requires all applicable stages to succeed. Actions summaries record the tested revision, deployment URLs, stage outcomes, and available artifacts for 14 days. Configure `Merge gate` as a required status check for `main`.
 
+See [CI/CD Overview](docs/ci-cd.md) for the workflow stages, GitHub Environment configuration, deployment sequence, local reproduction commands, and recent rollout findings.
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for workspace ownership, migration design, and the cloud topology.
