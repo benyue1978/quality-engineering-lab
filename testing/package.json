@@ -1,0 +1,19 @@
+{
+  "name": "@lab/testing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:system": "playwright test --grep-invert @unavailable",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:unavailable": "playwright test --grep @unavailable",
+    "typecheck": "tsc",
+    "report": "allure generate \"${TEST_REPORT_ROOT:-../artifacts/playwright}/allure-results\" --output \"${TEST_REPORT_ROOT:-../artifacts/playwright}/allure-report\""
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^24",
+    "allure": "3.33.0",
+    "allure-playwright": "3.15.0",
+    "typescript": "^5.9.3"
+  }
+}

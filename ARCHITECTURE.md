@@ -132,15 +132,15 @@ The exact scripts will be established during implementation. The planned entry p
 
 ```text
 pnpm dev                 Start the development environment
-pnpm up                  Start the full Compose stack
-pnpm down                Stop Compose
+pnpm run up                  Start the full Compose stack
+pnpm run down                Stop Compose
 pnpm build               Build the workspaces
 pnpm test                Run fast workspace tests
 pnpm test:e2e            Run Playwright end-to-end tests
 pnpm test:regression     Run the full regression suite
 pnpm test:smoke          Run the smoke subset
 pnpm test:docker         Run tests in the runner container
-pnpm ci                  Reproduce CI validation locally
+pnpm run ci                  Reproduce CI validation locally
 pnpm db:migrate          Apply versioned migrations
 pnpm db:seed:reference   Apply idempotent reference data
 pnpm db:seed:demo        Explicitly prepare demo data

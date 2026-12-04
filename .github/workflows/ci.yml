@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    name: Unit and component tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: tests
+        run: pnpm test:report
+      - id: reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-results
+          path: artifacts/unit/
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+          TEST_RESULT: ${{ steps.tests.outcome }}
+        run: |
+          {
+            echo '## Unit and component tests'
+            echo '- Environment: GitHub Actions runner'
+            echo "- Result: ${TEST_RESULT:-not run}"
+            echo "- Revision: $GITHUB_SHA"
+            if [[ -n "$REPORT_URL" ]]; then echo "- [unit-results]($REPORT_URL)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  compose:
+    name: Compose integration
+    needs: quick
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: lint
+        run: pnpm lint
+      - id: build
+        run: pnpm build
+      - id: types
+        run: pnpm typecheck
+      - id: integration
+        run: pnpm test:compose
+      - id: reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-results
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+          LINT_RESULT: ${{ steps.lint.outcome }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          TYPES_RESULT: ${{ steps.types.outcome }}
+          INTEGRATION_RESULT: ${{ steps.integration.outcome }}
+        run: |
+          {
+            echo '## Compose integration'
+            echo '- Environment: disposable Docker Compose stack'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Lint: ${LINT_RESULT:-not run}"
+            echo "- Build: ${BUILD_RESULT:-not run}"
+            echo "- Type check: ${TYPES_RESULT:-not run}"
+            echo "- Database, API, and browser checks: ${INTEGRATION_RESULT:-not run}"
+            if [[ -n "$REPORT_URL" ]]; then echo "- [compose-results]($REPORT_URL)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  local-ci-gate:
+    name: Pre-deployment validation
+    if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    needs: [quick, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      QUICK_RESULT: ${{ needs.quick.result }}
+      COMPOSE_RESULT: ${{ needs.compose.result }}
+    steps:
+      - name: Require successful prerequisite checks
+        run: |
+          {
+            echo '## Pre-deployment validation'
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Quick tests: $QUICK_RESULT"
+            echo "- Compose integration: $COMPOSE_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$QUICK_RESULT" = success && test "$COMPOSE_RESULT" = success

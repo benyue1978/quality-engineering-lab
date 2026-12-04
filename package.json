@@ -1,0 +1,32 @@
+{
+  "name": "quality-engineering-lab",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "bash scripts/dev.sh",
+    "up": "docker compose up -d --build --wait",
+    "down": "docker compose down",
+    "build": "pnpm -r --if-present build",
+    "lint": "eslint frontend backend database testing",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm --filter @lab/frontend --filter @lab/backend test",
+    "test:report": "pnpm --filter @lab/frontend --filter @lab/backend test:report",
+    "test:db": "pnpm --filter @lab/database test:integration",
+    "test:system": "pnpm --filter @lab/testing test:system",
+    "test:smoke": "pnpm --filter @lab/testing test:smoke",
+    "test:docker": "bash scripts/test-compose.sh --with-unit",
+    "test:compose": "bash scripts/test-compose.sh",
+    "report": "pnpm --filter @lab/testing report",
+    "ci": "pnpm test:report && pnpm lint && pnpm build && pnpm typecheck && pnpm test:compose",
+    "db:migrate": "pnpm --filter @lab/database migrate",
+    "db:seed:reference": "pnpm --filter @lab/database seed:reference"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
