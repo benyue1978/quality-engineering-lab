@@ -75,6 +75,7 @@ Start with targeted checks. Run relevant lint, type-check, build, and test comma
 Testing and delivery infrastructure are first-class project deliverables.
 
 - Add or update tests for changed behavior and regression fixes.
+- After completing each task, summarize the tests added or changed and report the actual results for all relevant checks, including failures and checks not run.
 - Keep tests deterministic, isolated, and repeatable.
 - Keep implementation-level tests in the owning workspace and cross-service black-box tests in `testing/`.
 - Use `BASE_URL` and `API_URL` to target running environments with the independent Playwright runner.

@@ -140,14 +140,23 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          DEMO_USER_ONE_EMAIL: ${{ vars.DEMO_USER_ONE_EMAIL }}
+          DEMO_USER_TWO_EMAIL: ${{ vars.DEMO_USER_TWO_EMAIL }}
+          DEMO_USER_ONE_PASSWORD: ${{ secrets.DEMO_USER_ONE_PASSWORD }}
+          DEMO_USER_TWO_PASSWORD: ${{ secrets.DEMO_USER_TWO_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_MIGRATION_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
+          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET SESSION_SECRET DEMO_USER_ONE_EMAIL DEMO_USER_ONE_PASSWORD DEMO_USER_TWO_EMAIL DEMO_USER_TWO_PASSWORD RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_MIGRATION_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing $name in the $DEPLOYMENT_ENVIRONMENT GitHub environment"
               exit 1
             fi
           done
+          if (( ${#SESSION_SECRET} < 32 )); then
+            echo '::error::SESSION_SECRET must contain at least 32 characters.'
+            exit 1
+          fi
           node --input-type=module -e '
             const url = new URL(process.env.RAILWAY_API_ORIGIN)
             if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
@@ -184,6 +193,36 @@ jobs:
           --scope "$VERCEL_SCOPE"
           --token "$VERCEL_TOKEN"
           > /dev/null
+
+      - name: Sync authentication variables to Railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          DEMO_USER_ONE_EMAIL: ${{ vars.DEMO_USER_ONE_EMAIL }}
+          DEMO_USER_TWO_EMAIL: ${{ vars.DEMO_USER_TWO_EMAIL }}
+          DEMO_USER_ONE_PASSWORD: ${{ secrets.DEMO_USER_ONE_PASSWORD }}
+          DEMO_USER_TWO_PASSWORD: ${{ secrets.DEMO_USER_TWO_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set_railway_variable() {
+            local name="$1"
+            local value="$2"
+            local service_id="$3"
+            if ! printf '%s' "$value" | railway variable set "$name" --stdin \
+              --service "$service_id" \
+              --environment "$RAILWAY_ENVIRONMENT_ID" \
+              --project "$RAILWAY_PROJECT_ID" \
+              --skip-deploys > /dev/null; then
+              echo "::error::Could not sync Railway variable $name."
+              return 1
+            fi
+            echo "- Railway variable synced: $name" >> "$GITHUB_STEP_SUMMARY"
+          }
+          for name in DEMO_USER_ONE_EMAIL DEMO_USER_ONE_PASSWORD DEMO_USER_TWO_EMAIL DEMO_USER_TWO_PASSWORD; do
+            set_railway_variable "$name" "${!name}" "$RAILWAY_MIGRATION_SERVICE_ID"
+          done
+          set_railway_variable SESSION_SECRET "$SESSION_SECRET" "$RAILWAY_SERVICE_ID"
+          set_railway_variable TRUST_PROXY true "$RAILWAY_SERVICE_ID"
 
       - name: Deploy Railway migration service and backend
         id: railway

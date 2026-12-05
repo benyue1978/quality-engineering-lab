@@ -59,11 +59,12 @@ The deployment job requires Architecture verification, Quick tests, and Compose 
 
 The job then:
 
-1. Deploys the private Railway migration service with `railway up --ci`.
-2. Waits for its start command to apply the checked-in migrations and exit successfully, then deploys the backend.
-3. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
-4. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
-5. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
+1. Syncs authentication settings to the selected Railway environment using `railway variable set --stdin`; secret values are read from standard input and CLI output is suppressed.
+2. Deploys the private Railway migration service with `railway up --ci`.
+3. Waits for its start command to apply the checked-in migrations, provision both application users, and exit successfully, then deploys the backend.
+4. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
+5. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
+6. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
 
 `.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, its one-shot start command, and a `NEVER` restart policy. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
 
@@ -73,7 +74,7 @@ The deployment and smoke job writes a summary with the revision, selected enviro
 
 ## GitHub Environment configuration
 
-Create both GitHub Environments and give each the following variables and secrets. Store values in GitHub or the platform secret manager; do not put token or bypass-secret values in the repository or logs.
+Create both GitHub Environments and give each the following variables and secrets. The workflow syncs them to the exact Railway services selected for that environment before deployment. It reads values through GitHub Actions environment variables, sends Railway variable values through standard input, suppresses CLI output, and writes only variable names to the Actions summary.
 
 | GitHub Environment | Used for | Behavior |
 | --- | --- | --- |
@@ -89,14 +90,21 @@ Required variables in each environment:
 - `RAILWAY_API_ORIGIN`
 - `VERCEL_PROJECT_ID`
 - `VERCEL_SCOPE`
+- `DEMO_USER_ONE_EMAIL`
+- `DEMO_USER_TWO_EMAIL`
 
 Required secrets in each environment:
 
 - `RAILWAY_TOKEN`
 - `VERCEL_TOKEN`
 - `VERCEL_AUTOMATION_BYPASS_SECRET`
+- `SESSION_SECRET` (at least 32 characters, independently generated for each environment)
+- `DEMO_USER_ONE_PASSWORD`
+- `DEMO_USER_TWO_PASSWORD`
 
 Use the intended Railway IDs for each environment. `RAILWAY_API_ORIGIN` must be the HTTPS origin for the same backend service selected by those IDs. The Vercel automation-bypass secret belongs to the Vercel project and is copied into both GitHub Environments because either may run the protected-deployment smoke tests.
+
+Use two distinct fictional sign-in users in each environment. Their email addresses are regular GitHub Environment variables; each password is a GitHub Environment secret and must be at least 12 characters. The workflow provisions them after migration and before backend deployment. It sets `SESSION_SECRET` and `TRUST_PROXY=true` on the backend service. Keep `SESSION_SECRET` stable within an environment and distinct between `cloud-dev` and `demo`; rotating it invalidates existing sessions. Do not enable login or other mutating authentication checks in the cloud smoke suite.
 
 The CI workflow grants its GitHub token `contents: read` and `deployments: write`. Railway and Vercel API access comes from the environment secrets above, not from the GitHub token.
 

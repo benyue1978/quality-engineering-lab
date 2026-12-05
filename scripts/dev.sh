@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export SESSION_SECRET="${SESSION_SECRET:-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("base64url"))')}"
 export DATABASE_URL="${DATABASE_URL:-postgresql://lab_runtime:local-runtime@127.0.0.1:${POSTGRES_PORT:-54329}/lab}"
 export PORT="${BACKEND_PORT:-3000}"
 export API_URL="${API_URL:-http://127.0.0.1:$PORT}"

@@ -158,7 +158,9 @@
       "composeBrowserHealth",
       "cloudBrowserHealth",
       "composeApiHealth",
-      "cloudApiHealth"
+      "cloudApiHealth",
+      "composeAuthApi",
+      "composeBrowserAuth"
     ]
   }
 ]

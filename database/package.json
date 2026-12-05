@@ -14,11 +14,13 @@
     "typecheck": "tsc --noEmit",
     "generate": "drizzle-kit generate",
     "migrate": "node src/migrate.ts",
+    "provision:users": "node src/provision-demo-users.ts",
     "seed:reference": "node src/seed-reference.ts",
     "init": "pnpm migrate && pnpm seed:reference",
-    "test:integration": "mkdir -p ../artifacts/database && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../artifacts/database/junit.xml tests/initialization.test.mjs"
+    "test:integration": "mkdir -p ../artifacts/database && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../artifacts/database/junit.xml tests/*.test.mjs"
   },
   "dependencies": {
+    "argon2": "0.45.2",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

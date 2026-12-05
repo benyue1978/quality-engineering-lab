@@ -1,6 +1,6 @@
 # Quality Engineering Lab
 
-A full-stack quality engineering reference project. The first iteration exercises React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline through a single health page.
+A full-stack quality engineering reference project for React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline. The current application includes a minimal email/password sign-in flow and a public health page.
 
 ## Prerequisites
 
@@ -18,7 +18,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [the development health page](http://127.0.0.1:5173/health). The API and its OpenAPI document are served at `http://127.0.0.1:3000/api/health` and `http://127.0.0.1:3000/api/openapi.json`. Stop the development processes with Ctrl+C and stop PostgreSQL with `pnpm run down`.
+Open [the sign-in page](http://127.0.0.1:5173/) or the public [development health page](http://127.0.0.1:5173/health). The API and its OpenAPI document are served at `http://127.0.0.1:3000/api/health` and `http://127.0.0.1:3000/api/openapi.json`. Stop the development processes with Ctrl+C and stop PostgreSQL with `pnpm run down`.
 
 **Full Compose mode** builds and starts PostgreSQL, the one-shot database initializer, Fastify, and the Nginx frontend.
 
@@ -27,7 +27,15 @@ pnpm run up
 pnpm run down
 ```
 
-While the stack runs, open [the Compose health page](http://127.0.0.1:8080/health). Compose waits for database initialization and API readiness before starting the frontend. The default persistent PostgreSQL volume survives `pnpm run down`.
+While the stack runs, open the sign-in page at `http://127.0.0.1:8080/` or the public [Compose health page](http://127.0.0.1:8080/health). Compose waits for database initialization and API readiness before starting the frontend. The default persistent PostgreSQL volume survives `pnpm run down`. Startup generates an in-memory session secret when `SESSION_SECRET` is not supplied. Local application users are provisioned explicitly after initialization; startup does not create accounts.
+
+To provision two local accounts, set the four `DEMO_USER_*` values in your shell and run the database command with the migration identity. For the Compose database, run:
+
+```sh
+docker compose run --rm db-init pnpm --filter @lab/database provision:users
+```
+
+The provisioning command validates both users before connecting, normalizes email addresses, preserves user IDs on rerun, and never prints passwords. For direct host execution, set `DATABASE_URL` to the local `lab_migrator` URL and run `pnpm db:provision:users`.
 
 | Variable | Default or purpose |
 | --- | --- |
@@ -35,11 +43,14 @@ While the stack runs, open [the Compose health page](http://127.0.0.1:8080/healt
 | `BACKEND_PORT` | `3000`, local API port |
 | `FRONTEND_PORT` | `8080`, Compose frontend port |
 | `DATABASE_URL` | Explicit PostgreSQL URL for database commands and direct backend startup. `pnpm dev` defaults to the local Compose database. |
+| `SESSION_SECRET` | Optional for `pnpm dev` and `pnpm run up`; a random secret is generated when absent. Backend startup requires at least 32 characters. |
+| `DEMO_USER_ONE_EMAIL`, `DEMO_USER_TWO_EMAIL` | Required when explicitly provisioning two users. |
+| `DEMO_USER_ONE_PASSWORD`, `DEMO_USER_TWO_PASSWORD` | Required secrets when explicitly provisioning two users; each must be 12–1024 characters and the passwords must differ. |
 | `BASE_URL` | Live frontend URL for Playwright. Defaults to the Vite server. |
 | `API_URL` | API origin for Playwright or the Vite proxy. Defaults to the local Fastify origin. |
-| `TEST_DATABASE_URL` | Administrative URL for the disposable Compose postgres-test service, which provisions the two local test logins. |
+| `TEST_DATABASE_URL` | Administrative URL for the disposable PostgreSQL database used by database integration tests. |
 
-The Compose database credentials are intended for local use. For deployment, each environment needs its own database and platform-managed credentials. Run schema changes through `pnpm db:migrate` with the intended database URL. `pnpm db:seed:reference` applies the local reference marker idempotently.
+The Compose database credentials are intended for local use. For deployment, each environment needs its own database and platform-managed credentials. Run schema changes through `pnpm db:migrate` with the intended database URL. `pnpm db:seed:reference` applies the local reference marker idempotently. `scripts/test-compose.sh` generates separate disposable session and account credentials for each test run; it does not use the local demo accounts.
 
 ## Run tests
 
@@ -82,7 +93,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for workspace ownership, migration design
 
 ### PostgreSQL identities and rotation
 
-Fresh Compose volumes provision two development-only logins. For an existing local volume created before Issue #4, connect as the database administrator, create the two logins with the passwords in `database/provisioning/local.sql`, apply `database/provisioning/permissions.sql` to the application database, then follow the ownership transfer below before running `pnpm run up`. The volume can stay in place.
+Fresh Compose volumes provision the local PostgreSQL roles. For an existing local volume created before Issue #4, connect as the database administrator, create the two roles with the passwords in `database/provisioning/local.sql`, apply `database/provisioning/permissions.sql` to the application database, then follow the ownership transfer below before running `pnpm run up`. The volume can stay in place. Application sign-in users are separate and are created only by the explicit provisioning command above.
 
 For each Railway environment, use an administrative psql session on the private network. Keep PostgreSQL TCP proxying disabled. Create the logins once and use psql's interactive password prompts with independently generated secrets.
 
@@ -102,7 +113,7 @@ ALTER SCHEMA drizzle OWNER TO lab_migrator;
 ALTER TABLE drizzle.__drizzle_migrations OWNER TO lab_migrator;
 ```
 
-The Railway project has a private `database-migrations` service managed by `.railway/railway.ts`. Its start command applies the checked-in migrations and exits before the backend is deployed. The `NEVER` restart policy prevents Railway from retrying a failed migration automatically. Set a service-scoped `DATABASE_URL` secret on the migration service and backend in each Railway environment, using the private hostname and each service's own login. Remove legacy administrative URLs and shared database secret references from both services. For rotation, change one login at a time with `\password`, replace that service's secret, redeploy it, and verify a fresh connection. Coordinate the change in a maintenance window because new connections using the old password fail immediately. Rotate the legacy credential after its other consumers have been updated. Keep passwords and URLs out of command arguments, shell tracing, and reports.
+The Railway project has a private `database-migrations` service managed by `.railway/railway.ts`. Its start command applies the checked-in migrations, provisions the two application users, and exits before the backend is deployed. The `NEVER` restart policy prevents Railway from retrying a failed migration or provisioning run automatically. Set service-scoped `DATABASE_URL` secrets on the migration service and backend in each Railway environment, using the private hostname and each service's own login. Remove legacy administrative URLs and shared database secret references from both services. For rotation, change one login at a time with `\password`, replace that service's secret, redeploy it, and verify a fresh connection. Coordinate the change in a maintenance window because new connections using the old password fail immediately. Rotate the legacy credential after its other consumers have been updated. Keep passwords and URLs out of command arguments, shell tracing, and reports.
 
 Connect as the runtime login using a private psql service profile and check effective access after migration. The first column should be true and the others false. Repeat the read-only HTTP smoke check against `/api/health` after runtime rotation.
 

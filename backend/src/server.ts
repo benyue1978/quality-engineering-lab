@@ -2,7 +2,9 @@ import { healthCheck, healthMarkerId } from '@lab/database'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
+import { PostgresAuthUserRepository } from './auth/repository.ts'
 import { buildApp } from './app.ts'
+import { PostgresSessionStore } from './session/postgres-session-store.ts'
 
 const connectionString = process.env.DATABASE_URL
 if (!connectionString) {
@@ -14,6 +16,11 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535')
 }
 
+const sessionSecret = process.env.SESSION_SECRET
+if (!sessionSecret || sessionSecret.length < 32) {
+  throw new Error('SESSION_SECRET must contain at least 32 characters')
+}
+
 const pool = new pg.Pool({
   connectionString,
   connectionTimeoutMillis: 1_000,
@@ -21,9 +28,16 @@ const pool = new pg.Pool({
   query_timeout: 1_250,
 })
 const database = drizzle(pool)
+const sessionStore = new PostgresSessionStore(pool)
 
 const app = buildApp({
   logger: true,
+  trustProxy: process.env.TRUST_PROXY === 'true',
+  auth: {
+    sessionSecret,
+    sessionStore,
+    users: new PostgresAuthUserRepository(pool),
+  },
   async hasHealthMarker() {
     const marker = await database.select({ id: healthCheck.id })
       .from(healthCheck)
@@ -37,7 +51,9 @@ pool.on('error', (error) => {
   app.log.warn({ errorType: error.name }, 'Idle database connection failed')
 })
 
+let sessionCleanupTimer: NodeJS.Timeout | undefined
 app.addHook('onClose', async () => {
+  if (sessionCleanupTimer) clearInterval(sessionCleanupTimer)
   await pool.end()
 })
 
@@ -52,6 +68,12 @@ async function shutdown() {
 
 try {
   await app.listen({ host: '0.0.0.0', port })
+  sessionCleanupTimer = setInterval(() => {
+    void sessionStore.pruneExpired().catch(() => {
+      app.log.warn('Expired session cleanup failed')
+    })
+  }, 15 * 60 * 1000)
+  sessionCleanupTimer.unref()
   process.once('SIGINT', shutdown)
   process.once('SIGTERM', shutdown)
 } catch (error) {
