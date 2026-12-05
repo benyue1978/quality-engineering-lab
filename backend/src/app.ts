@@ -1,8 +1,16 @@
+import cookie from '@fastify/cookie'
+import csrfProtection from '@fastify/csrf-protection'
+import rateLimit from '@fastify/rate-limit'
+import session from '@fastify/session'
 import swagger from '@fastify/swagger'
 import Fastify from 'fastify'
+import { registerAuthRoutes } from './auth/routes.ts'
+import type { AuthOptions } from './auth/routes.ts'
 
 export interface AppOptions {
   hasHealthMarker: () => Promise<boolean>
+  auth?: AuthOptions
+  trustProxy?: boolean
   logger?: boolean
 }
 
@@ -19,8 +27,22 @@ function healthSchema(status: 'healthy' | 'unavailable', description: string) {
   }
 }
 
-export function buildApp({ hasHealthMarker, logger = false }: AppOptions) {
-  const app = Fastify({ logger })
+export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = false }: AppOptions) {
+  const app = Fastify({ logger, trustProxy })
+  app.setErrorHandler((error, request, reply) => {
+    const statusCode = error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number'
+      ? error.statusCode
+      : 500
+    if (statusCode >= 500) {
+      request.log.error({ errorType: error instanceof Error ? error.name : 'UnknownError' }, 'Request handling failed')
+      return reply.code(500).send({ error: 'Internal Server Error' })
+    }
+    if (statusCode === 429) {
+      return reply.code(429).send({ error: 'Too many login attempts. Try again later.' })
+    }
+    const message = statusCode === 400 ? 'Bad Request' : statusCode === 404 ? 'Not Found' : 'Request rejected'
+    return reply.code(statusCode).send({ error: message })
+  })
   app.register(swagger, {
     openapi: {
       openapi: '3.0.3',
@@ -57,6 +79,34 @@ export function buildApp({ hasHealthMarker, logger = false }: AppOptions) {
 
     service.get('/api/openapi.json', { schema: { hide: true } }, async () => app.swagger())
   })
+
+  if (auth) {
+    if (auth.sessionSecret.length < 32) {
+      throw new Error('SESSION_SECRET must contain at least 32 characters')
+    }
+    app.register(async function authPlugins(authApp) {
+      authApp.register(cookie)
+      authApp.register(session, {
+        secret: auth.sessionSecret,
+        store: auth.sessionStore,
+        saveUninitialized: false,
+        rolling: true,
+        cookie: {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: 'auto',
+          path: '/',
+          maxAge: 12 * 60 * 60 * 1000,
+        },
+      })
+      authApp.register(csrfProtection, { sessionPlugin: '@fastify/session' })
+      authApp.register(rateLimit)
+      authApp.after((error) => {
+        if (error) throw error
+        registerAuthRoutes(authApp, auth)
+      })
+    })
+  }
 
   return app
 }

@@ -24,6 +24,10 @@ services:
       dockerfile: database/Dockerfile
     environment:
       DATABASE_URL: ${DB_INIT_DATABASE_URL:-postgresql://lab_migrator:local-migrate@postgres:5432/lab}
+      DEMO_USER_ONE_EMAIL: ${DEMO_USER_ONE_EMAIL:-}
+      DEMO_USER_ONE_PASSWORD: ${DEMO_USER_ONE_PASSWORD:-}
+      DEMO_USER_TWO_EMAIL: ${DEMO_USER_TWO_EMAIL:-}
+      DEMO_USER_TWO_PASSWORD: ${DEMO_USER_TWO_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,6 +40,7 @@ services:
     environment:
       DATABASE_URL: postgresql://lab_runtime:local-runtime@postgres:5432/lab
       PORT: "3000"
+      SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3000}:3000"
     depends_on:
@@ -96,6 +101,10 @@ services:
       TEST_ENVIRONMENT: compose
       GITHUB_SHA: ${GITHUB_SHA:-}
       CI: ${CI:-}
+      DEMO_USER_ONE_EMAIL: ${DEMO_USER_ONE_EMAIL:-}
+      DEMO_USER_ONE_PASSWORD: ${DEMO_USER_ONE_PASSWORD:-}
+      DEMO_USER_TWO_EMAIL: ${DEMO_USER_TWO_EMAIL:-}
+      DEMO_USER_TWO_PASSWORD: ${DEMO_USER_TWO_PASSWORD:-}
     volumes:
       - ./artifacts:/app/artifacts
 

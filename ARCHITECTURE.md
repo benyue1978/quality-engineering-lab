@@ -60,7 +60,7 @@ The Issue Tracker is a single application. Its frontend calls the documented Fas
 
 The independent Playwright runner receives `BASE_URL` and `API_URL`. External runs connect through reachable application URLs and can run outside the application container network.
 
-When the project introduces sessions, use a maintained cookie session library. Use `HttpOnly`, `Secure` over HTTPS, and an appropriate `SameSite` policy. Protect state-changing requests against CSRF and constrain allowed origins. Keep application database credentials, migration credentials, session secrets, and deployment credentials in environment variables or platform secrets, outside the repository and published reports.
+Authentication uses `@fastify/session` with PostgreSQL-backed server-side sessions. The browser receives an opaque `HttpOnly`, `SameSite=Lax` cookie, marked `Secure` over trusted HTTPS, with a 12-hour idle lifetime. Login and logout rotate or destroy the server-side session. State-changing auth requests require a session-bound CSRF token and reject cross-site Fetch Metadata. Keep CORS disabled and route browser requests through same-origin `/api`. The app stores only password hashes using Argon2id. The runtime database identity can read application users and manage sessions but cannot modify users; explicit provisioning uses the migration identity. Keep database credentials, per-environment session secrets, and deployment credentials in environment variables or platform secrets, outside the repository and published reports.
 
 ## 5. Database, schema changes, and seeds
 
@@ -70,16 +70,16 @@ Drizzle maintains the typed schema and generates migrations. Apply the same orde
 - **Demo data** is prepared by an explicit, repeatable command for manual exploration.
 - **Test data** uses fixtures or factories and unique identifiers, isolated tenants, or disposable databases. Each test run owns its cleanup.
 
-Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and any required local reference seed, then exits. The API starts only when initialization succeeds. GitHub Actions deploys Railway's one-shot migration service and waits for it to finish successfully before deploying the backend. A failed migration blocks that release. Demo and test seeds run only through explicit commands against their intended environments.
+Compose's one-shot `db-init` waits for PostgreSQL, executes migrations and the local reference seed, then exits. The API starts only when initialization succeeds; API startup performs no schema changes or account writes. Developers provision their two local sign-in users explicitly with `pnpm db:provision:users` under the migration identity. GitHub Actions deploys Railway's one-shot migration service, which applies migrations and provisions the two environment users before exiting; the backend deploy waits for that successful completion. A migration or provisioning failure blocks the release. Disposable test accounts are generated separately for each Compose test project.
 
 ## 6. Runtime environments
 
 | Capability | Development | Compose and CI | Cloud |
 | --- | --- | --- | --- |
 | Frontend | Vite CLI | Nginx container | Vercel |
-| Backend | Fastify local process | Node.js container | Railway |
+| Backend and sessions | Fastify local process with PostgreSQL sessions | Node.js container with a required session secret | Railway with a per-environment session secret |
 | PostgreSQL | Local container | Container with a health check | Railway PostgreSQL on a private network |
-| Migrations | pnpm command | One-shot `db-init` container | Dedicated Railway service runs the migration command and exits |
+| Migrations and account provisioning | pnpm commands under migration identity | One-shot `db-init` container; test accounts are provisioned per test project | Dedicated Railway service migrates, provisions two users, and exits |
 | API routing | Vite proxy | Nginx proxy | Vercel rewrite |
 | Unit and component tests | Vitest | Vitest in CI or the runner container | Release prerequisite |
 | API and browser tests | Playwright CLI | Independent runner container | External runner targeting deployed URLs |
@@ -130,29 +130,29 @@ Associate artifacts with the commit, environment, and suite. Show concise result
 
 ## 11. Root command interface
 
-The exact scripts will be established during implementation. The planned entry points cover the following operations.
+The root scripts coordinate the workspace commands and provide these entry points.
 
 ```text
 pnpm dev                 Start the development environment
-pnpm run up                  Start the full Compose stack
-pnpm run down                Stop Compose
-pnpm build               Build the workspaces
-pnpm test                Run fast workspace tests
-pnpm test:architecture   Verify structural models and workspace conformance
-pnpm test:e2e            Run Playwright end-to-end tests
-pnpm test:regression     Run the full regression suite
-pnpm test:smoke          Run the smoke subset
-pnpm test:docker         Run tests in the runner container
-pnpm run ci                  Reproduce CI validation locally
-pnpm db:migrate          Apply versioned migrations
-pnpm db:seed:reference   Apply idempotent reference data
-pnpm db:seed:demo        Explicitly prepare demo data
+pnpm dev                   Start PostgreSQL, migrations, API, and Vite
+pnpm up                    Start the full Compose stack with an ephemeral session secret
+pnpm down                  Stop Compose
+pnpm build                 Build the workspaces
+pnpm test                  Run fast workspace tests
+pnpm test:architecture     Verify structural models and workspace conformance
+pnpm test:system           Run Playwright API and browser checks
+pnpm test:smoke            Run read-only smoke checks
+pnpm test:compose          Run database, API, browser, outage, and init-failure checks
+pnpm ci                    Reproduce CI validation locally
+pnpm db:migrate            Apply versioned migrations
+pnpm db:provision:users    Explicitly provision the two sign-in users
+pnpm db:seed:reference     Apply idempotent reference data
 ```
 
 Document each command's target environment and credentials where applicable.
 
 ## 12. Delivery milestones
 
-The first iteration establishes the full-stack foundation with a health page, database initialization, local and container execution, layered tests, CI reports, and verified cloud deployments. Its [acceptance criteria](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#acceptance-criteria) govern that iteration. A subsequent milestone adds the first Issue Tracker workflow across UI, API, and database.
+The initial iteration established the full-stack foundation with a public health page, database initialization, local and container execution, layered tests, CI reports, and verified cloud deployments. Its [acceptance criteria](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#acceptance-criteria) govern that baseline. Issue #10 adds sign-in and server-side sessions; issue #18 tracks user account management. CRM records and their ownership contract remain future work.
 
 Evaluate a shared `devops/` directory, report history publication, GHCR, regression schedules, browser matrices, coverage thresholds, backup and restore, and operational limits as the project grows. Platform configuration, image behavior, test tool compatibility, and end-to-end deployment still require implementation and runtime verification.

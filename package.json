@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "bash scripts/dev.sh",
-    "up": "docker compose up -d --build --wait",
+    "up": "bash scripts/up.sh",
     "down": "docker compose down",
     "build": "pnpm -r --if-present build",
     "lint": "eslint frontend backend database testing",
@@ -23,6 +23,7 @@
     "report": "pnpm --filter @lab/testing report",
     "ci": "pnpm test:architecture && pnpm test:report && pnpm lint && pnpm build && pnpm typecheck && pnpm test:compose",
     "db:migrate": "pnpm --filter @lab/database migrate",
+    "db:provision:users": "pnpm --filter @lab/database provision:users",
     "db:seed:reference": "pnpm --filter @lab/database seed:reference",
     "test:architecture": "mkdir -p artifacts/architecture && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=artifacts/architecture/junit.xml architecture/*.test.mjs"
   },

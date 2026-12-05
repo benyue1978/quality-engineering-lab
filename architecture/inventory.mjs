@@ -26,4 +26,6 @@ export const externalChecks = [
   { id: 'cloudBrowserHealth', requirementId: 'ARCH-ROUTE-001', job: 'deploy', path: 'testing/specs/health.spec.ts', entryPoint: 'the health page uses the same-origin API' },
   { id: 'composeApiHealth', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/health.spec.ts', entryPoint: 'direct API reports database readiness' },
   { id: 'cloudApiHealth', requirementId: 'ARCH-ROUTE-001', job: 'deploy', path: 'testing/specs/health.spec.ts', entryPoint: 'direct API reports database readiness' },
+  { id: 'composeAuthApi', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth-api.spec.ts', entryPoint: 'exercises the public auth API with login, current user, refresh, and logout' },
+  { id: 'composeBrowserAuth', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth.spec.ts', entryPoint: 'signs in through the same-origin API and restores the session after reload' },
 ]

@@ -12,8 +12,13 @@
     "test:report": "vitest run --reporter=default --reporter=junit --outputFile.junit=../artifacts/unit/backend/junit.xml --coverage"
   },
   "dependencies": {
+    "@fastify/cookie": "11.1.5",
+    "@fastify/csrf-protection": "8.0.2",
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/session": "11.2.1",
     "@fastify/swagger": "9.9.5",
     "@lab/database": "workspace:*",
+    "argon2": "0.45.2",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "pg": "8.23.1"

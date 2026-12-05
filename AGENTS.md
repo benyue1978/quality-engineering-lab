@@ -75,6 +75,7 @@ Start with targeted checks. Run relevant lint, type-check, build, and test comma
 Testing and delivery infrastructure are first-class project deliverables.
 
 - Add or update tests for changed behavior and regression fixes.
+- After completing each task, summarize the tests added or changed and report the actual results for all relevant checks, including failures and checks not run.
 - Keep tests deterministic, isolated, and repeatable.
 - Keep implementation-level tests in the owning workspace and cross-service black-box tests in `testing/`.
 - Use `BASE_URL` and `API_URL` to target running environments with the independent Playwright runner.
@@ -105,6 +106,8 @@ Preserve the quality gates and deployment constraints defined in the architectur
 ## Git and completion
 
 Do not discard unrelated working-tree changes or perform destructive Git operations.
+
+For every new task, fetch the latest `origin/main` and create a fresh task branch from it. Do not continue from a previous task's branch.
 
 Commit, push, merge, or deploy only when authorized by the task or the established workflow.
 

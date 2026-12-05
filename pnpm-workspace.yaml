@@ -5,4 +5,5 @@ packages:
   - testing
 
 onlyBuiltDependencies:
+  - argon2
   - esbuild
