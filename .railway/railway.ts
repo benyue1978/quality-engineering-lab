@@ -20,7 +20,7 @@ export default defineRailway(() => {
       dockerfilePath: "database/Dockerfile",
     },
     deploy: { restartPolicyType: "NEVER" },
-    start: "node /app/database/src/migrate.ts && node /app/database/src/provision-demo-users.ts",
+    start: "node /app/database/src/migrate.ts",
   });
 
   return project("quality-engineering-lab", {

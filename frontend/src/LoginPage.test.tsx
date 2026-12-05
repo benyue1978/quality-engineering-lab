@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { AuthProvider } from './auth/AuthProvider'
 import { LoginPage } from './LoginPage'
 
-const demoUser = { id: 'user-17', email: 'demo@example.test' }
+const demoUser = { id: 'user-17', email: 'demo@example.test', displayName: 'Demo User', role: 'user' as const }
 
 function jsonResponse(body: unknown, status = 200) {
   return Response.json(body, { status })
@@ -139,4 +139,19 @@ test('signs out through the CSRF-protected API and returns to the form', async (
     credentials: 'same-origin',
     headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }),
   })))
+})
+
+test('shows the management link only for administrators', async () => {
+  const admin = { ...demoUser, role: 'admin' as const }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ user: admin })))
+  const { unmount } = renderLoginPage()
+
+  expect(await screen.findByRole('link', { name: 'Manage users' })).toBeDefined()
+  unmount()
+  cleanup()
+
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ user: demoUser })))
+  renderLoginPage()
+  expect(await screen.findByRole('heading', { name: 'You are signed in' })).toBeDefined()
+  expect(screen.queryByRole('link', { name: 'Manage users' })).toBeNull()
 })

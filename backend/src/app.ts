@@ -6,6 +6,8 @@ import swagger from '@fastify/swagger'
 import Fastify from 'fastify'
 import { registerAuthRoutes } from './auth/routes.ts'
 import type { AuthOptions } from './auth/routes.ts'
+import { registerSetupRoutes } from './setup/routes.ts'
+import { registerUserRoutes } from './users/routes.ts'
 
 export interface AppOptions {
   hasHealthMarker: () => Promise<boolean>
@@ -38,7 +40,14 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
       return reply.code(500).send({ error: 'Internal Server Error' })
     }
     if (statusCode === 429) {
-      return reply.code(429).send({ error: 'Too many login attempts. Try again later.' })
+      const message = request.url.startsWith('/api/auth/csrf')
+        ? 'Too many authentication requests. Try again later.'
+        : request.url.startsWith('/api/setup/')
+          ? 'Too many setup attempts. Try again later.'
+          : request.url.startsWith('/api/admin/users')
+            ? 'Too many user-management requests. Try again later.'
+            : 'Too many login attempts. Try again later.'
+      return reply.code(429).send({ error: message })
     }
     const message = statusCode === 400 ? 'Bad Request' : statusCode === 404 ? 'Not Found' : 'Request rejected'
     return reply.code(statusCode).send({ error: message })
@@ -100,10 +109,14 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
         },
       })
       authApp.register(csrfProtection, { sessionPlugin: '@fastify/session' })
-      authApp.register(rateLimit)
+      authApp.register(rateLimit, { global: false })
       authApp.after((error) => {
         if (error) throw error
         registerAuthRoutes(authApp, auth)
+        if (auth.setup) registerSetupRoutes(authApp, { repository: auth.setup })
+        if (auth.userManagement) {
+          registerUserRoutes(authApp, { authUsers: auth.users, users: auth.userManagement })
+        }
       })
     })
   }

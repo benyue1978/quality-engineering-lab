@@ -11,6 +11,7 @@ export default defineConfig({
   workers: 2,
   outputDir: `${artifacts}/test-results`,
   reporter: [
+    ['./fixtures/credential-safe-reporter.ts'],
     ['list'],
     ['html', { outputFolder: `${artifacts}/html`, open: 'never' }],
     ['junit', { outputFile: `${artifacts}/junit.xml` }],

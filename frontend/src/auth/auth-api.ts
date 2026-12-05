@@ -1,6 +1,8 @@
 export interface AuthUser {
   id: string
   email: string
+  displayName: string
+  role: 'user' | 'admin'
 }
 
 export class AuthApiError extends Error {
@@ -17,6 +19,10 @@ function isAuthUser(value: unknown): value is AuthUser {
     && typeof value.id === 'string'
     && 'email' in value
     && typeof value.email === 'string'
+    && 'displayName' in value
+    && typeof value.displayName === 'string'
+    && 'role' in value
+    && (value.role === 'user' || value.role === 'admin')
 }
 
 function isUserResponse(value: unknown): value is { user: AuthUser } {

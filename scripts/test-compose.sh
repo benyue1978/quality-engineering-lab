@@ -2,20 +2,41 @@
 set -euo pipefail
 
 project="lab-test-$$"
+setup_api_project="$project-setup-api"
 failure_project="$project-init-failure"
 export LAB_IMAGE_TAG="$project"
 export POSTGRES_PORT=0 POSTGRES_TEST_PORT=0 BACKEND_PORT=0 FRONTEND_PORT=0
 export SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("base64url"))')"
-export DEMO_USER_ONE_EMAIL="user-one-$project@example.test"
-export DEMO_USER_ONE_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
-export DEMO_USER_TWO_EMAIL="user-two-$project@example.test"
-export DEMO_USER_TWO_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
+export SETUP_API_ADMIN_EMAIL="setup-api-$project@example.test"
+export SETUP_API_ADMIN_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
+export FIRST_ADMIN_EMAIL="first-admin-$project@example.test"
+export FIRST_ADMIN_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
 mkdir -p artifacts/compose artifacts/playwright
 report_dir="$(mktemp -d artifacts/playwright/compose-XXXXXXXX)"
 
-compose() {
+compose_for() {
+  local project_name="$1"
+  shift
   DB_INIT_DATABASE_URL=postgresql://lab_migrator:local-migrate@postgres:5432/lab \
-    docker compose --project-name "$project" --profile test "$@"
+    docker compose --project-name "$project_name" --profile test "$@"
+}
+
+compose() {
+  compose_for "$project" "$@"
+}
+
+setup_api_compose() {
+  compose_for "$setup_api_project" "$@"
+}
+
+assert_empty_users() {
+  local project_name="$1"
+  local count
+  count="$(compose_for "$project_name" exec -T postgres psql -U lab -d lab -qAtc 'SELECT count(*) FROM app_user')"
+  if [[ "$count" != 0 ]]; then
+    echo "Expected an empty app_user table in $project_name, found $count rows." >&2
+    return 1
+  fi
 }
 
 cleanup() {
@@ -23,17 +44,19 @@ cleanup() {
   trap - EXIT
   compose ps -a > artifacts/compose/services.txt 2>&1 || true
   compose logs --no-color > artifacts/compose/services.log 2>&1 || true
+  setup_api_compose ps -a > artifacts/compose/setup-api-services.txt 2>&1 || true
+  setup_api_compose logs --no-color > artifacts/compose/setup-api-services.log 2>&1 || true
   docker compose --project-name "$failure_project" logs --no-color > artifacts/compose/failed-init.log 2>&1 || true
-  if ! node --input-type=module - "$report_dir" artifacts/compose/services.log artifacts/compose/failed-init.log <<'NODE'
-import { readdir, readFile, stat } from 'node:fs/promises'
+  if ! node --input-type=module - "$report_dir" artifacts/compose/services.log artifacts/compose/setup-api-services.log artifacts/compose/failed-init.log <<'NODE'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const roots = process.argv.slice(2)
 const secrets = [
-  ['DEMO_USER_ONE_EMAIL', process.env.DEMO_USER_ONE_EMAIL],
-  ['DEMO_USER_ONE_PASSWORD', process.env.DEMO_USER_ONE_PASSWORD],
-  ['DEMO_USER_TWO_EMAIL', process.env.DEMO_USER_TWO_EMAIL],
-  ['DEMO_USER_TWO_PASSWORD', process.env.DEMO_USER_TWO_PASSWORD],
+  ['SETUP_API_ADMIN_EMAIL', process.env.SETUP_API_ADMIN_EMAIL],
+  ['SETUP_API_ADMIN_PASSWORD', process.env.SETUP_API_ADMIN_PASSWORD],
+  ['FIRST_ADMIN_EMAIL', process.env.FIRST_ADMIN_EMAIL],
+  ['FIRST_ADMIN_PASSWORD', process.env.FIRST_ADMIN_PASSWORD],
   ['SESSION_SECRET', process.env.SESSION_SECRET],
 ].filter((item) => item[1])
 
@@ -56,10 +79,18 @@ async function* filesUnder(path) {
 
 for (const root of roots) {
   for await (const file of filesUnder(root)) {
-    const contents = await readFile(file, 'utf8')
+    let contents = await readFile(file, 'utf8')
+    let redacted = false
     for (const [name, secret] of secrets) {
       if (contents.includes(secret)) {
-        console.error(`Authentication value ${name} appeared in ${file}.`)
+        contents = contents.split(secret).join(`[redacted:${name}]`)
+        redacted = true
+      }
+    }
+    if (redacted) await writeFile(file, contents)
+    for (const [name, secret] of secrets) {
+      if (contents.includes(secret)) {
+        console.error(`Authentication value ${name} remained in ${file}.`)
         process.exitCode = 1
       }
     }
@@ -70,6 +101,7 @@ NODE
     exit_status=1
   fi
   compose down --volumes --remove-orphans
+  setup_api_compose down --volumes --remove-orphans
   docker compose --project-name "$failure_project" down --volumes --remove-orphans
   exit "$exit_status"
 }
@@ -78,20 +110,54 @@ trap cleanup EXIT
 docker build --target build-check -f database/Dockerfile . 2>&1 | tee artifacts/compose/database-build.log
 compose build db-init backend frontend test-runner
 
+# Backend integration tests in --with-unit use TEST_DATABASE_URL, so start its disposable PostgreSQL first.
+compose up -d --wait --wait-timeout 120 postgres-test
 if [[ "${1:-}" == "--with-unit" ]]; then
-  compose run --rm --no-deps test-runner pnpm test:report
+  compose run --rm --no-deps test-runner sh -lc 'pnpm --filter @lab/database build && pnpm test:report'
 fi
 
-compose up -d --wait --wait-timeout 120 frontend postgres-test
-compose run --rm --no-deps db-init pnpm --filter @lab/database provision:users
+# The setup API race gets its own freshly initialized database and network.
+setup_api_compose up -d --wait --wait-timeout 120 frontend
+assert_empty_users "$setup_api_project"
+setup_api_compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/setup-api" \
+  -e TEST_ARTIFACTS_DIR="../$report_dir/setup-api" \
+  test-runner pnpm --filter @lab/testing exec playwright test specs/setup-api.spec.ts
+setup_api_compose down --volumes --remove-orphans
+
+# The browser setup starts in a second empty database, then seeds all auth/admin suites through public requests.
+compose up -d --wait --wait-timeout 120 frontend
+assert_empty_users "$project"
+compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/setup-browser" \
+  -e TEST_ARTIFACTS_DIR="../$report_dir/setup-browser" \
+  test-runner pnpm --filter @lab/testing exec playwright test specs/setup-browser.spec.ts
 compose run --rm --no-deps test-runner pnpm test:db
 
 system_status=0
 compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
   -e TEST_ARTIFACTS_DIR="../$report_dir/system" \
   test-runner pnpm --filter @lab/testing exec playwright test \
-    --grep-invert '@unavailable|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
+    --grep-invert '@unavailable|creates exactly one first administrator across concurrent public requests|creates the first administrator from the browser and closes setup|enforces admin authorization and user lifecycle through the public API|manages user accounts from the same-origin admin UI|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
 if [[ "$system_status" -eq 0 ]]; then
+  # The admin API scenario signs in four times; start a fresh per-IP login window before it.
+  compose restart backend
+  compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-api" \
+    -e TEST_ARTIFACTS_DIR="../$report_dir/admin-api" \
+    test-runner pnpm --filter @lab/testing exec playwright test \
+      --grep 'enforces admin authorization and user lifecycle through the public API' \
+      --grep-invert '@unavailable' || system_status=$?
+fi
+if [[ "$system_status" -eq 0 ]]; then
+  # The browser admin scenario signs in the administrator and a regular user.
+  compose restart backend
+  compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-browser" \
+    -e TEST_ARTIFACTS_DIR="../$report_dir/admin-browser" \
+    test-runner pnpm --filter @lab/testing exec playwright test \
+      --grep 'manages user accounts from the same-origin admin UI' \
+      --grep-invert '@unavailable' || system_status=$?
+fi
+if [[ "$system_status" -eq 0 ]]; then
+  # Give each independent browser suite a fresh in-process per-IP login window.
+  compose restart backend
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/auth-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/auth-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -111,7 +177,7 @@ if [[ "$system_status" -eq 0 ]]; then
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/outage" -e TEST_ARTIFACTS_DIR="../$report_dir/outage" \
     test-runner pnpm --filter @lab/testing test:unavailable || system_status=$?
 fi
-for suite in system auth-browser auth-api outage; do
+for suite in setup-api setup-browser system admin-api admin-browser auth-browser auth-api outage; do
   if [[ -d "$report_dir/$suite/allure-results" ]]; then
     compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/$suite" test-runner pnpm report
   fi

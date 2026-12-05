@@ -3,14 +3,21 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { HealthPage } from './HealthPage'
+import { AdminUsersPage } from './AdminUsersPage'
 import { LoginPage } from './LoginPage'
+import { SetupGate } from './setup/SetupGate'
 import { AuthProvider } from './auth/AuthProvider'
 import './styles.css'
 
-function AuthenticatedEntry() {
+function AuthenticatedApplication() {
   return (
     <AuthProvider>
-      <LoginPage />
+      <Routes>
+        <Route path="/" element={<LoginPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </AuthProvider>
   )
 }
@@ -25,10 +32,8 @@ createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<AuthenticatedEntry />} />
-        <Route path="/login" element={<AuthenticatedEntry />} />
         <Route path="/health" element={<HealthPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/*" element={<SetupGate><AuthenticatedApplication /></SetupGate>} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

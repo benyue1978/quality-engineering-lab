@@ -5,6 +5,8 @@ import pg from 'pg'
 import { PostgresAuthUserRepository } from './auth/repository.ts'
 import { buildApp } from './app.ts'
 import { PostgresSessionStore } from './session/postgres-session-store.ts'
+import { PostgresSetupRepository } from './setup/repository.ts'
+import { PostgresUserManagementRepository } from './users/repository.ts'
 
 const connectionString = process.env.DATABASE_URL
 if (!connectionString) {
@@ -37,6 +39,8 @@ const app = buildApp({
     sessionSecret,
     sessionStore,
     users: new PostgresAuthUserRepository(pool),
+    setup: new PostgresSetupRepository(pool),
+    userManagement: new PostgresUserManagementRepository(pool),
   },
   async hasHealthMarker() {
     const marker = await database.select({ id: healthCheck.id })

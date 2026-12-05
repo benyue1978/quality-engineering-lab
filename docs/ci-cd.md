@@ -59,9 +59,9 @@ The deployment job requires Architecture verification, Quick tests, and Compose 
 
 The job then:
 
-1. Syncs authentication settings to the selected Railway environment using `railway variable set --stdin`; secret values are read from standard input and CLI output is suppressed.
+1. Syncs backend runtime settings to the selected Railway environment using `railway variable set --stdin`; secret values are read from standard input and CLI output is suppressed.
 2. Deploys the private Railway migration service with `railway up --ci`.
-3. Waits for its start command to apply the checked-in migrations, provision both application users, and exit successfully, then deploys the backend.
+3. Waits for its start command to apply checked-in migrations and exit successfully, then deploys the backend. The migration service does not create application accounts.
 4. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
 5. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
 6. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
@@ -71,6 +71,14 @@ The job then:
 The cloud smoke suite checks that the backend health endpoint returns a healthy response and that the Vercel `/health` page successfully uses same-origin `/api/health`. It does not mutate application data. The Playwright runner receives `BASE_URL` and `API_URL`; for protected Vercel deployments it also sends the automation-bypass headers and cookie-setting header.
 
 The deployment and smoke job writes a summary with the revision, selected environment, Railway deployment ID, Vercel URL, stage outcomes, and artifact link. Unit, Compose, and cloud-smoke artifacts are retained for 14 days. Failure screenshots, traces, and reports remain available for diagnosis.
+
+### First-run administrator setup
+
+Fresh databases have no application accounts. Local users can open `/setup` and create the first administrator without account environment variables. Cloud deployment and smoke-test automation do not create accounts. After deploying `cloud-dev`, an operator can create its administrator through `/setup` when needed; after deploying `demo`, the operator must create the formal administrator through `/setup` before opening the environment to its intended users. Setup closes once any administrator row exists. Existing users survive upgrades as ordinary users and can be promoted after the new administrator signs in. Application startup and migrations never create accounts. Cloud smoke tests remain read-only.
+
+### Rollback after account schema migrations
+
+Migrations are forward-only and run before the backend deployment. Do not roll back to a backend build from before Issue #18 after the migrated database has active accounts: that build does not enforce the deactivation state or account authentication version. If an emergency rollback is required, take the application's authentication routes offline before activating an incompatible backend, then restore a backend that supports the current schema before re-enabling authentication. Do not roll back or edit an applied migration.
 
 ## GitHub Environment configuration
 
@@ -90,8 +98,6 @@ Required variables in each environment:
 - `RAILWAY_API_ORIGIN`
 - `VERCEL_PROJECT_ID`
 - `VERCEL_SCOPE`
-- `DEMO_USER_ONE_EMAIL`
-- `DEMO_USER_TWO_EMAIL`
 
 Required secrets in each environment:
 
@@ -99,12 +105,10 @@ Required secrets in each environment:
 - `VERCEL_TOKEN`
 - `VERCEL_AUTOMATION_BYPASS_SECRET`
 - `SESSION_SECRET` (at least 32 characters, independently generated for each environment)
-- `DEMO_USER_ONE_PASSWORD`
-- `DEMO_USER_TWO_PASSWORD`
 
 Use the intended Railway IDs for each environment. `RAILWAY_API_ORIGIN` must be the HTTPS origin for the same backend service selected by those IDs. The Vercel automation-bypass secret belongs to the Vercel project and is copied into both GitHub Environments because either may run the protected-deployment smoke tests.
 
-Use two distinct fictional sign-in users in each environment. Their email addresses are regular GitHub Environment variables; each password is a GitHub Environment secret and must be at least 12 characters. The workflow provisions them after migration and before backend deployment. It sets `SESSION_SECRET` and `TRUST_PROXY=true` on the backend service. Keep `SESSION_SECRET` stable within an environment and distinct between `cloud-dev` and `demo`; rotating it invalidates existing sessions. Do not enable login or other mutating authentication checks in the cloud smoke suite.
+The workflow sets `SESSION_SECRET` and `TRUST_PROXY=true` on the backend service. Keep `SESSION_SECRET` stable within an environment and distinct between `cloud-dev` and `demo`; rotating it invalidates existing sessions. Do not enable login or other mutating authentication checks in the cloud smoke suite. The optional `pnpm db:provision:users` command remains for explicit local automation and disposable tests; startup and cloud deployment never invoke it.
 
 The CI workflow grants its GitHub token `contents: read` and `deployments: write`. Railway and Vercel API access comes from the environment secrets above, not from the GitHub token.
 

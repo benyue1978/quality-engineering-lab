@@ -162,5 +162,49 @@
       "composeAuthApi",
       "composeBrowserAuth"
     ]
+  },
+  {
+    "id": "ARCH-USER-001",
+    "owner": "Backend, database, and frontend maintainers",
+    "layers": {
+      "design": {
+        "disposition": "partial",
+        "rationale": "The existing Alloy model covers the unchanged browser-to-database topology, not account lifecycle, authorization, or timestamp behavior. Those properties are verified at their executable boundaries."
+      },
+      "source": {
+        "disposition": "not-applicable",
+        "rationale": "This requirement changes no workspace dependency or module boundary."
+      },
+      "contracts": {
+        "disposition": "verified",
+        "rationale": "Disposable PostgreSQL tests verify the schema and database permissions; the public API test verifies the user-management contract and secret redaction."
+      },
+      "integration": {
+        "disposition": "verified",
+        "rationale": "Compose Playwright exercises account authorization and lifecycle through the public API and same-origin browser UI."
+      },
+      "deployment": {
+        "disposition": "partial",
+        "rationale": "Compose and configuration checks verify empty initialization and migration-only startup. Deployment configuration tests verify CI does not initialize accounts; operators use /setup after deployment. A real cloud rollout is not part of local verification."
+      },
+      "runtime": {
+        "disposition": "partial",
+        "rationale": "Security: scoped authorization, CSRF and origin checks, secret-free responses and reports, session revocation including stale-session rejection after reactivation, and restricted runtime database rights are tested; hosted log retention is not inspected. Reliability: setup serialization, advisory-lock serialization of administrator-count changes, final-administrator safety, transaction rollback, and timestamp triggers are tested, but not every failure or concurrency schedule. Performance: no latency target is defined because first-admin setup is a one-time path; contention latency is not benchmarked. Observability: tested failures use generic responses and bounded error-type logs; deployed metrics and hosted log/trace behavior remain unverified."
+      }
+    },
+    "formalIds": [],
+    "fitnessIds": [],
+    "externalEvidence": [
+      "databaseUserManagement",
+      "backendUserTransactions",
+      "databaseLegacyAccountMigration",
+      "emptyDatabaseInitialization",
+      "databaseFirstRunSetup",
+      "setupApi",
+      "setupBrowser",
+      "accountSetupDeploymentConfig",
+      "composeAdminUsersApi",
+      "composeAdminUsersBrowser"
+    ]
   }
 ]

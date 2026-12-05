@@ -24,10 +24,6 @@ services:
       dockerfile: database/Dockerfile
     environment:
       DATABASE_URL: ${DB_INIT_DATABASE_URL:-postgresql://lab_migrator:local-migrate@postgres:5432/lab}
-      DEMO_USER_ONE_EMAIL: ${DEMO_USER_ONE_EMAIL:-}
-      DEMO_USER_ONE_PASSWORD: ${DEMO_USER_ONE_PASSWORD:-}
-      DEMO_USER_TWO_EMAIL: ${DEMO_USER_TWO_EMAIL:-}
-      DEMO_USER_TWO_PASSWORD: ${DEMO_USER_TWO_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,10 +97,11 @@ services:
       TEST_ENVIRONMENT: compose
       GITHUB_SHA: ${GITHUB_SHA:-}
       CI: ${CI:-}
-      DEMO_USER_ONE_EMAIL: ${DEMO_USER_ONE_EMAIL:-}
-      DEMO_USER_ONE_PASSWORD: ${DEMO_USER_ONE_PASSWORD:-}
-      DEMO_USER_TWO_EMAIL: ${DEMO_USER_TWO_EMAIL:-}
-      DEMO_USER_TWO_PASSWORD: ${DEMO_USER_TWO_PASSWORD:-}
+      SETUP_API_ADMIN_EMAIL: ${SETUP_API_ADMIN_EMAIL:-}
+      SETUP_API_ADMIN_PASSWORD: ${SETUP_API_ADMIN_PASSWORD:-}
+      FIRST_ADMIN_EMAIL: ${FIRST_ADMIN_EMAIL:-}
+      FIRST_ADMIN_PASSWORD: ${FIRST_ADMIN_PASSWORD:-}
+      PLAYWRIGHT_NO_COPY_PROMPT: "1"
     volumes:
       - ./artifacts:/app/artifacts
 

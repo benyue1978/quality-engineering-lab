@@ -3,6 +3,7 @@ import { withDatabaseClient } from "./connection.ts";
 
 interface DemoUser {
   email: string;
+  displayName: string;
   password: string;
 }
 
@@ -18,9 +19,17 @@ function readDemoUsers(environment: NodeJS.ProcessEnv): [DemoUser, DemoUser] {
   }
 
   const [firstEmail, firstPassword, secondEmail, secondPassword] = values as [string, string, string, string];
+  const createUser = (email: string, password: string): DemoUser => {
+    const normalizedEmail = email.trim().toLowerCase();
+    return {
+      email: normalizedEmail,
+      displayName: normalizedEmail.split("@", 1)[0].slice(0, 100),
+      password,
+    };
+  };
   const users: [DemoUser, DemoUser] = [
-    { email: firstEmail.trim().toLowerCase(), password: firstPassword },
-    { email: secondEmail.trim().toLowerCase(), password: secondPassword },
+    createUser(firstEmail, firstPassword),
+    createUser(secondEmail, secondPassword),
   ];
 
   if (users.some(({ email }) => email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email))) {
@@ -48,10 +57,10 @@ try {
     try {
       for (const [index, user] of users.entries()) {
         await client.query(`
-          INSERT INTO app_user (email, password_hash)
-          VALUES ($1, $2)
+          INSERT INTO app_user (email, display_name, password_hash)
+          VALUES ($1, $2, $3)
           ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash
-        `, [user.email, hashes[index]]);
+        `, [user.email, user.displayName, hashes[index]]);
       }
       await client.query("COMMIT");
     } catch (error) {

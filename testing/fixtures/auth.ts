@@ -1,66 +1,127 @@
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 
-import { test as base, type APIRequestContext } from '@playwright/test'
+import { expect, test as base, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 
-export interface AuthStorageStates {
-  userOne: string
-  userTwo: string
+interface Credentials {
+  email: string
+  password: string
 }
 
-function requiredCredential(name: string): string {
+export function requiredCredential(name: string): string {
   const value = process.env[name]
-  if (!value) throw new Error(`${name} is required for authenticated test fixtures`)
+  if (!value) throw new Error(`${name} is required for authentication system tests.`)
   return value
 }
 
-async function createUserState(
-  baseURL: string,
-  emailVariable: string,
-  passwordVariable: string,
-  filePath: string,
-  requestFactory: { newContext(options: { baseURL: string }): Promise<APIRequestContext> },
-) {
-  const requestContext = await requestFactory.newContext({ baseURL })
-  try {
-    const csrfResponse = await requestContext.get('/api/auth/csrf')
-    if (!csrfResponse.ok()) throw new Error('Could not initialize the isolated authentication storage state.')
-    const csrfBody: unknown = await csrfResponse.json().catch(() => null)
-    if (typeof csrfBody !== 'object' || csrfBody === null || !('token' in csrfBody) || typeof csrfBody.token !== 'string') {
-      throw new Error('Could not initialize the isolated authentication storage state.')
-    }
-
-    const loginResponse = await requestContext.post('/api/auth/login', {
-      headers: { 'X-CSRF-Token': csrfBody.token },
-      data: {
-        email: requiredCredential(emailVariable),
-        password: requiredCredential(passwordVariable),
-      },
-    })
-    if (!loginResponse.ok()) throw new Error('Could not initialize the isolated authentication storage state.')
-
-    await requestContext.storageState({ path: filePath })
-    await chmod(filePath, 0o600)
-  } finally {
-    await requestContext.dispose()
+export function firstAdminCredentials(): Credentials {
+  return {
+    email: requiredCredential('FIRST_ADMIN_EMAIL'),
+    password: requiredCredential('FIRST_ADMIN_PASSWORD'),
   }
 }
 
-export const test = base.extend<{ authStorageStates: AuthStorageStates }>({
-  authStorageStates: async ({ baseURL, playwright }, use) => {
-    if (!baseURL) throw new Error('A base URL is required for authenticated test fixtures.')
-    const directory = await mkdtemp(join(tmpdir(), 'quality-engineering-lab-auth-'))
-    await chmod(directory, 0o700)
+export async function requestWithSafeErrors(
+  request: APIRequestContext,
+  path: string,
+  options?: Parameters<APIRequestContext['fetch']>[1],
+): Promise<APIResponse> {
+  return request.fetch(path, options).catch(() => {
+    throw new Error(`Authentication test request failed (${options?.method ?? 'GET'}).`)
+  })
+}
 
+export async function readJson(response: APIResponse) {
+  return response.json().catch(() => {
+    throw new Error(`Authentication test received invalid JSON (HTTP ${response.status()}).`)
+  })
+}
+
+export async function getCsrfToken(request: APIRequestContext): Promise<string> {
+  const response = await requestWithSafeErrors(request, '/api/auth/csrf')
+  if (response.status() !== 200 || response.headers()['cache-control'] !== 'no-store') {
+    throw new Error(`Could not initialize CSRF protection (HTTP ${response.status()}).`)
+  }
+  const body = await readJson(response)
+  if (typeof body?.token !== 'string' || body.token.length === 0) {
+    throw new Error('The CSRF response did not contain a token.')
+  }
+  return body.token
+}
+
+export async function signInWithCredentials(request: APIRequestContext, credentials: Credentials) {
+  const response = await requestWithSafeErrors(request, '/api/auth/login', {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': await getCsrfToken(request) },
+    data: credentials,
+  })
+  if (response.status() !== 200) throw new Error(`Test account sign-in failed (HTTP ${response.status()}).`)
+  return (await readJson(response)).user as { id: string; email: string; displayName: string; role: string }
+}
+
+export async function createRegularUser(adminRequest: APIRequestContext): Promise<Credentials> {
+  const credentials = {
+    email: `test-user-${randomUUID()}@example.test`,
+    password: randomUUID() + randomUUID(),
+  }
+  const response = await requestWithSafeErrors(adminRequest, '/api/admin/users', {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': await getCsrfToken(adminRequest) },
+    data: { ...credentials, displayName: 'Test User', role: 'user' },
+  })
+  if (response.status() !== 201) throw new Error(`Test account creation failed (HTTP ${response.status()}).`)
+  return credentials
+}
+
+export async function browserAction(action: () => Promise<unknown>, description: string) {
+  await action().catch(() => { throw new Error(description) })
+}
+
+export async function expectBrowserCondition(condition: () => boolean | Promise<boolean>, description: string) {
+  // Poll a boolean because locator and URL matchers attach DOM snapshots on failure.
+  await expect.poll(async () => {
+    try { return await condition() } catch { return false }
+  }, description).toBe(true)
+}
+
+export async function expectPath(page: Page, pathname: string) {
+  await expectBrowserCondition(() => {
+    const url = new URL(page.url())
+    return url.pathname === pathname && url.search === '' && url.hash === ''
+  }, `The browser navigates to ${pathname}.`)
+}
+
+export async function enterFieldValue(page: Page, label: string, value: string) {
+  // Avoid including credentials in Playwright's fill call labels.
+  await browserAction(() => page.getByLabel(label, { exact: true }).evaluate((element, nextValue) => {
+    const input = element as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    if (!setter) throw new Error('Could not enter the authentication form value.')
+    setter.call(input, nextValue)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value), `Could not enter the ${label} field.`)
+}
+
+export const test = base.extend<{ regularCredentials: Credentials }, { suppressPageSnapshots: void }>({
+  suppressPageSnapshots: [async ({}, use) => {
+    const previous = process.env.PLAYWRIGHT_NO_COPY_PROMPT
+    process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'
     try {
-      const userOne = join(directory, 'user-one.json')
-      const userTwo = join(directory, 'user-two.json')
-      await createUserState(baseURL, 'DEMO_USER_ONE_EMAIL', 'DEMO_USER_ONE_PASSWORD', userOne, playwright.request)
-      await createUserState(baseURL, 'DEMO_USER_TWO_EMAIL', 'DEMO_USER_TWO_PASSWORD', userTwo, playwright.request)
-      await use({ userOne, userTwo })
+      await use()
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      if (previous === undefined) delete process.env.PLAYWRIGHT_NO_COPY_PROMPT
+      else process.env.PLAYWRIGHT_NO_COPY_PROMPT = previous
     }
+  }, { scope: 'worker', auto: true }],
+  regularCredentials: async ({ baseURL, playwright }, use) => {
+    if (!baseURL) throw new Error('A base URL is required for authenticated test fixtures.')
+    const adminRequest = await playwright.request.newContext({ baseURL })
+    let credentials: Credentials
+    try {
+      await signInWithCredentials(adminRequest, firstAdminCredentials())
+      credentials = await createRegularUser(adminRequest)
+    } finally {
+      await adminRequest.dispose()
+    }
+    await use(credentials)
   },
 })
