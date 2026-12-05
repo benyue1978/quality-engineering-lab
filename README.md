@@ -1,6 +1,6 @@
 # Quality Engineering Lab
 
-A full-stack quality engineering reference project for React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline. The current application includes email/password sign-in, administrator user management, and a public health page.
+A full-stack quality engineering reference project for React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline. The current application includes email/password sign-in, administrator user management, a company and contact workflow, and a public health page.
 
 ## Prerequisites
 
@@ -30,6 +30,21 @@ pnpm run down
 While the stack runs, open `http://127.0.0.1:8080/`. A fresh database has no application accounts, so the first visit opens `/setup` to create the initial administrator. This flow needs no account-related environment variables. Restrict access to the application while completing first-run setup; after an administrator row exists, setup closes. Startup and migrations never create accounts. The default persistent PostgreSQL volume survives `pnpm run down`, and startup generates an in-memory session secret when `SESSION_SECRET` is not supplied.
 
 Existing application users are preserved by the migration as ordinary users. After creating the first administrator, sign in and promote any legacy users who need administrative access. If the database already has an administrator, sign in normally and setup remains closed.
+
+## Companies and contacts
+
+Sign in to use the CRM at `/companies`. Create a company with a required name (1–200 characters), open it to see its contacts, and add a contact with a required name and optional email. Each company's owner and creator are assigned from the signed-in account. Contacts belong to one company, and their effective owner is that company's owner. CRM records are private to their owner. The examples and records used in tests are fictional.
+
+The same-origin API exposes these routes:
+
+| Route | Behavior |
+| --- | --- |
+| `GET /api/companies` | List the signed-in user's companies and contact counts. |
+| `POST /api/companies` | Create a company from `{ "name": "Example Company" }`. The server assigns owner and creator. |
+| `GET /api/companies/{companyId}` | Read an owned company and its contacts. |
+| `POST /api/companies/{companyId}/contacts` | Add a contact from `{ "name": "Example Contact", "email": "contact@example.test" }`; email is optional. |
+
+Successful creates return `201`; reads return `200`. Invalid bodies return `400`, unauthenticated requests return `401`, and missing or other users' company IDs return `404`. A POST first obtains a session-bound token from `GET /api/auth/csrf` and sends it in `X-CSRF-Token`. The API rejects client-supplied ownership or creator fields.
 
 For local automation or disposable tests, you can still explicitly provision two demo accounts. Export the four `DEMO_USER_*` values only for that command and use the migration identity. This command is not part of startup, migrations, or cloud deployment. For the Compose database, run:
 
@@ -64,14 +79,17 @@ The Compose database credentials are intended for local use. For deployment, eac
 | `pnpm test` | Fastify unit tests and React component tests |
 | `pnpm test:report` | Quick tests with JUnit and Vitest coverage |
 | `pnpm test:architecture` | Architecture models, source conformance, and fitness functions. Uses Java 21. |
-| `pnpm test:system` | API and browser tests against a running healthy stack, using `BASE_URL` and `API_URL` |
+| `pnpm test:system` | API and browser checks against a running healthy stack, using `BASE_URL` and `API_URL`; excludes CRM writes |
 | `pnpm test:smoke` | Tagged read-only checks against a running stack |
-| `pnpm test:docker` | Quick tests, database integration, HTTP API, browser, database outage, and failed initialization in isolated Compose projects |
+| `pnpm test:compose` | Database, API, browser, CRM ownership, outage, and init-failure checks in isolated Compose projects |
+| `pnpm test:docker` | Quick tests plus the isolated Compose checks |
 | `pnpm run ci` | Architecture verification, quick tests with reports, lint, builds, type checks, and Compose integration |
 
 For host-based Playwright, install Chromium once with `pnpm --filter @lab/testing exec playwright install chromium`. Start the application and run `pnpm test:system`. To test full Compose from the host, set `BASE_URL=http://127.0.0.1:8080`. The container runner image already includes Chromium.
 
 See [testing/README.md](testing/README.md) for how Playwright test accounts are generated and isolated, and how the first-run and administrator E2E suites run.
+
+CRM API and browser acceptance tests create records, so run them through `pnpm test:compose`, which provisions disposable users and isolated Compose projects. The general `pnpm test:system` and cloud smoke suites omit those write scenarios.
 
 To run the database suite independently, start the disposable PostgreSQL service. The suite creates and removes a uniquely named database.
 

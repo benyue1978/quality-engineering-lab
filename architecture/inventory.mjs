@@ -29,6 +29,8 @@ export const externalChecks = [
   { id: 'cloudApiHealth', requirementId: 'ARCH-ROUTE-001', job: 'deploy', path: 'testing/specs/health.spec.ts', entryPoint: 'direct API reports database readiness' },
   { id: 'composeAuthApi', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth-api.spec.ts', entryPoint: 'exercises the public auth API with login, current user, refresh, and logout' },
   { id: 'composeBrowserAuth', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth.spec.ts', entryPoint: 'signs in through the same-origin API and restores the session after reload' },
+  { id: 'composeCompanyApi', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/companies-api.spec.ts', entryPoint: 'creates, reads, and isolates companies and contacts through the public API' },
+  { id: 'composeCompanyBrowser', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/companies.spec.ts', entryPoint: 'creates a company and contact then restores them after reload' },
   { id: 'databaseUserManagement', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/user-management.test.mjs', entryPoint: 'app records have database-owned timestamps and runtime user writes exclude deletion' },
   { id: 'backendUserTransactions', requirementId: 'ARCH-USER-001', job: 'compose', path: 'backend/tests/users.postgres.integration.test.ts', entryPoint: 'PostgreSQL user management transactions' },
   { id: 'databaseLegacyAccountMigration', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/authentication.test.mjs', entryPoint: 'administrative user migration preserves legacy users as ordinary users' },
@@ -39,4 +41,6 @@ export const externalChecks = [
   { id: 'accountSetupDeploymentConfig', requirementId: 'ARCH-USER-001', job: 'quick', path: 'scripts/auth-deployment-config.test.mjs', entryPoint: 'keeps cloud deployment free of account initialization steps' },
   { id: 'composeAdminUsersApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users-api.spec.ts', entryPoint: 'enforces admin authorization and user lifecycle through the public API' },
   { id: 'composeAdminUsersBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users.spec.ts', entryPoint: 'manages user accounts from the same-origin admin UI' },
+  { id: 'databaseCrmOwnership', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/crm-records.test.mjs', entryPoint: 'company and contact rows enforce parent ownership and database constraints' },
+  { id: 'composeCompanyOwnershipApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/companies-api.spec.ts', entryPoint: 'creates, reads, and isolates companies and contacts through the public API' },
 ]

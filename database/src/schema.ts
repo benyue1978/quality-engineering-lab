@@ -33,3 +33,28 @@ export const appSession = pgTable("app_session", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("app_session_expires_at_idx").on(table.expiresAt)]);
+
+export const company = pgTable("company", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
+  createdByUserId: uuid("created_by_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("company_name_nonempty", sql`${table.name} ~ '[^[:space:]]'`),
+  index("company_owner_user_id_idx").on(table.ownerUserId),
+]);
+
+export const contact = pgTable("contact", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  companyId: uuid("company_id").notNull().references(() => company.id, { onDelete: "restrict" }),
+  createdByUserId: uuid("created_by_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
+  name: text("name").notNull(),
+  email: text("email"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("contact_name_nonempty", sql`${table.name} ~ '[^[:space:]]'`),
+  index("contact_company_id_idx").on(table.companyId),
+]);

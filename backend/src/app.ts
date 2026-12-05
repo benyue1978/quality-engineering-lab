@@ -8,6 +8,7 @@ import { registerAuthRoutes } from './auth/routes.ts'
 import type { AuthOptions } from './auth/routes.ts'
 import { registerSetupRoutes } from './setup/routes.ts'
 import { registerUserRoutes } from './users/routes.ts'
+import { registerCompanyRoutes } from './companies/routes.ts'
 
 export interface AppOptions {
   hasHealthMarker: () => Promise<boolean>
@@ -117,6 +118,7 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
         if (auth.userManagement) {
           registerUserRoutes(authApp, { authUsers: auth.users, users: auth.userManagement })
         }
+        if (auth.companies) registerCompanyRoutes(authApp, { users: auth.users, companies: auth.companies })
       })
     })
   }

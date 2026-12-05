@@ -62,7 +62,7 @@ describePostgres('PostgreSQL user management transactions', () => {
   }, 30_000)
 
   beforeEach(async () => {
-    await pool!.query('TRUNCATE app_session, app_user')
+    await pool!.query('TRUNCATE contact, company, app_session, app_user')
   })
 
   async function createUser(role: 'user' | 'admin') {
