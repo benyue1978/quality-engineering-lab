@@ -62,10 +62,9 @@ The job then:
 1. Syncs backend runtime settings to the selected Railway environment using `railway variable set --stdin`; secret values are read from standard input and CLI output is suppressed.
 2. Deploys the private Railway migration service with `railway up --ci`.
 3. Waits for its start command to apply checked-in migrations and exit successfully, then deploys the backend. The migration service does not create application accounts.
-4. On `cloud-dev` only, checks `/api/setup/status` and uses the public setup API to create a random, disposable test administrator only if setup is still required. The script runs immediately after backend deployment and never prints, stores, or uploads its credentials. On `demo`, CI skips account initialization.
-5. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
-6. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
-7. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
+4. Polls each Railway deployment until it reports `SUCCESS`; failed, crashed, removed, or timed-out deployments stop the pipeline.
+5. Deploys the Vercel frontend. Pull requests receive a Preview deployment; a push to `main` uses `--prod`.
+6. Runs read-only Playwright smoke tests against the Vercel deployment and Railway API.
 
 `.railway/railway.ts` configures the backend health check and image, plus the private migration service, its database-only image, its one-shot start command, and a `NEVER` restart policy. The Vercel configuration builds `frontend/dist`, rewrites `/api/:path*` to the Railway origin, and then falls back to `index.html` for client-side SPA routes.
 
@@ -75,7 +74,7 @@ The deployment and smoke job writes a summary with the revision, selected enviro
 
 ### First-run administrator setup
 
-Fresh databases have no application accounts. Local users can open `/setup` and create the first administrator without account environment variables. In `cloud-dev`, CI checks setup status after backend deployment and creates a random test administrator only when the database is still empty; the generated credentials are discarded and never appear in logs or artifacts. The public setup endpoint is reachable during that short bootstrap window. In `demo`, CI does not initialize an account: after deployment, the operator must create the formal administrator through `/setup` before opening the environment to its intended users. Setup closes once any administrator row exists. Existing users survive upgrades as ordinary users and can be promoted after the new administrator signs in. Application startup and migrations never create accounts. Cloud smoke tests remain read-only.
+Fresh databases have no application accounts. Local users can open `/setup` and create the first administrator without account environment variables. Cloud deployment and smoke-test automation do not create accounts. After deploying `cloud-dev`, an operator can create its administrator through `/setup` when needed; after deploying `demo`, the operator must create the formal administrator through `/setup` before opening the environment to its intended users. Setup closes once any administrator row exists. Existing users survive upgrades as ordinary users and can be promoted after the new administrator signs in. Application startup and migrations never create accounts. Cloud smoke tests remain read-only.
 
 ### Rollback after account schema migrations
 

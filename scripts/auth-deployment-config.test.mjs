@@ -89,16 +89,10 @@ test('excludes environment-backed account provisioning and credentials from the 
   assert.deepEqual([...new Set(references)], [])
 })
 
-test('bootstraps only cloud-dev immediately after its backend deployment', () => {
+test('keeps cloud deployment free of account initialization steps', () => {
   const steps = deploymentSteps()
-  const matchingSteps = steps.filter((step) => step.name === 'Initialize cloud-dev test administrator when needed')
-  assert.equal(matchingSteps.length, 1)
-  const [step] = matchingSteps
-  assert.equal(step.if, "env.DEPLOYMENT_ENVIRONMENT == 'cloud-dev'")
-  assert.equal(step.run, 'node scripts/bootstrap-cloud-dev-admin.mjs')
-  assert.deepEqual(step.env, { API_URL: '${{ env.RAILWAY_API_ORIGIN }}' })
-  assert.ok(steps.indexOf(step) > steps.findIndex((item) => item.name === 'Deploy Railway migration service and backend'))
-  assert.ok(steps.indexOf(step) < steps.findIndex((item) => item.name === 'Deploy Vercel frontend'))
+  assert.equal(steps.some((step) => /administrator|account|setup/i.test(step.name)), false)
+  assert.equal(workflowSource.includes('bootstrap-cloud-dev-admin.mjs'), false)
 })
 
 test('requires each cloud deployment step to use the default success condition and propagate failures', () => {

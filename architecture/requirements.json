@@ -185,7 +185,7 @@
       },
       "deployment": {
         "disposition": "partial",
-        "rationale": "Compose and configuration checks verify empty initialization and migration-only startup. A local mock API verifies cloud-dev's conditional random-admin bootstrap and its cloud-dev-only guard; demo setup remains an operator action before public launch. A real cloud rollout is not part of local verification."
+        "rationale": "Compose and configuration checks verify empty initialization and migration-only startup. Deployment configuration tests verify CI does not initialize accounts; operators use /setup after deployment. A real cloud rollout is not part of local verification."
       },
       "runtime": {
         "disposition": "partial",
@@ -203,7 +203,6 @@
       "setupApi",
       "setupBrowser",
       "accountSetupDeploymentConfig",
-      "cloudDevFirstAdminBootstrap",
       "composeAdminUsersApi",
       "composeAdminUsersBrowser"
     ]
