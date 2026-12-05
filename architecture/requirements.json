@@ -1,0 +1,164 @@
+[
+  {
+    "id": "ARCH-DEP-001",
+    "owner": "Workspace maintainers",
+    "layers": {
+      "design": {
+        "disposition": "verified",
+        "rationale": "Alloy bounds workspace topology and checks exact source and package evidence."
+      },
+      "source": {
+        "disposition": "verified",
+        "rationale": "Inspect imports, exports and workspace package declarations."
+      },
+      "contracts": {
+        "disposition": "not-applicable",
+        "rationale": "This constraint governs source and package dependencies."
+      },
+      "integration": {
+        "disposition": "not-applicable",
+        "rationale": "Public HTTP paths have their own requirement."
+      },
+      "deployment": {
+        "disposition": "not-applicable",
+        "rationale": "Isolated builds have their own requirement."
+      },
+      "runtime": {
+        "disposition": "not-applicable",
+        "rationale": "Runtime access paths have their own requirement."
+      }
+    },
+    "formalIds": [
+      "legalTopology",
+      "legalWorkspaceBoundary",
+      "forbiddenWorkspaceEdge",
+      "observedWitness",
+      "observedBoundary"
+    ],
+    "fitnessIds": [
+      "publicDatabaseEntry",
+      "boundaryFixtures",
+      "traceabilityFixtures"
+    ],
+    "externalEvidence": []
+  },
+  {
+    "id": "ARCH-DEP-002",
+    "owner": "Workspace maintainers",
+    "layers": {
+      "design": {
+        "disposition": "verified",
+        "rationale": "Alloy checks acyclicity for the bounded workspace graphs."
+      },
+      "source": {
+        "disposition": "verified",
+        "rationale": "The source fitness function checks module cycles."
+      },
+      "contracts": {
+        "disposition": "not-applicable",
+        "rationale": "The rule covers dependency graphs."
+      },
+      "integration": {
+        "disposition": "not-applicable",
+        "rationale": "The rule covers dependency graphs."
+      },
+      "deployment": {
+        "disposition": "not-applicable",
+        "rationale": "Graph checks are independent of deployment."
+      },
+      "runtime": {
+        "disposition": "not-applicable",
+        "rationale": "Runtime call cycles are outside the source analysis scope."
+      }
+    },
+    "formalIds": [
+      "legalWorkspaceAcyclic",
+      "workspaceCycle",
+      "observedAcyclic"
+    ],
+    "fitnessIds": [
+      "moduleAcyclic",
+      "cycleFixtures"
+    ],
+    "externalEvidence": []
+  },
+  {
+    "id": "ARCH-BUILD-001",
+    "owner": "Build and workspace maintainers",
+    "layers": {
+      "design": {
+        "disposition": "not-applicable",
+        "rationale": "Successful isolated build is an executable observation."
+      },
+      "source": {
+        "disposition": "not-applicable",
+        "rationale": "Source dependency conformance is verified separately."
+      },
+      "contracts": {
+        "disposition": "not-applicable",
+        "rationale": "Build independence changes no public contract."
+      },
+      "integration": {
+        "disposition": "verified",
+        "rationale": "Compose builds frontend, backend with database, and initialization images."
+      },
+      "deployment": {
+        "disposition": "verified",
+        "rationale": "A separate database image stage compiles TypeScript using only database workspace source."
+      },
+      "runtime": {
+        "disposition": "not-applicable",
+        "rationale": "Runtime readiness has its own evidence."
+      }
+    },
+    "formalIds": [],
+    "fitnessIds": [],
+    "externalEvidence": [
+      "isolatedDatabaseBuild",
+      "composeImageBuilds"
+    ]
+  },
+  {
+    "id": "ARCH-ROUTE-001",
+    "owner": "Frontend, backend and infrastructure maintainers",
+    "layers": {
+      "design": {
+        "disposition": "verified",
+        "rationale": "Alloy checks logical ingress and database access for the bounded topology."
+      },
+      "source": {
+        "disposition": "not-applicable",
+        "rationale": "Import evidence alone cannot determine the running HTTP path."
+      },
+      "contracts": {
+        "disposition": "verified",
+        "rationale": "Public API health contract has a read-only test."
+      },
+      "integration": {
+        "disposition": "verified",
+        "rationale": "Compose Playwright witnesses a same-origin browser request."
+      },
+      "deployment": {
+        "disposition": "verified",
+        "rationale": "Vercel rewrite test and deployed smoke cover the configured cloud path."
+      },
+      "runtime": {
+        "disposition": "partial",
+        "rationale": "Positive health checks witness the backend database read. Other possible runtime paths remain unobserved."
+      }
+    },
+    "formalIds": [
+      "legalTopology",
+      "legalRuntimePaths",
+      "forbiddenRuntimePath"
+    ],
+    "fitnessIds": [],
+    "externalEvidence": [
+      "vercelRewrite",
+      "composeBrowserHealth",
+      "cloudBrowserHealth",
+      "composeApiHealth",
+      "cloudApiHealth"
+    ]
+  }
+]

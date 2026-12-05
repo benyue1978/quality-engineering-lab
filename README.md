@@ -47,10 +47,11 @@ The Compose database credentials are intended for local use. For deployment, eac
 | --- | --- |
 | `pnpm test` | Fastify unit tests and React component tests |
 | `pnpm test:report` | Quick tests with JUnit and Vitest coverage |
+| `pnpm test:architecture` | Architecture models, source conformance, and fitness functions. Uses Java 21. |
 | `pnpm test:system` | API and browser tests against a running healthy stack, using `BASE_URL` and `API_URL` |
 | `pnpm test:smoke` | Tagged read-only checks against a running stack |
 | `pnpm test:docker` | Quick tests, database integration, HTTP API, browser, database outage, and failed initialization in isolated Compose projects |
-| `pnpm run ci` | Quick tests with reports, lint, builds, type checks, and Compose integration |
+| `pnpm run ci` | Architecture verification, quick tests with reports, lint, builds, type checks, and Compose integration |
 
 For host-based Playwright, install Chromium once with `pnpm --filter @lab/testing exec playwright install chromium`. Start the application and run `pnpm test:system`. To test full Compose from the host, set `BASE_URL=http://127.0.0.1:8080`. The container runner image already includes Chromium.
 
@@ -62,6 +63,10 @@ TEST_DATABASE_URL=postgresql://lab:local-lab@127.0.0.1:54330/lab pnpm test:db
 docker compose --profile test stop postgres-test
 ```
 
+## Architecture verification
+
+Run `pnpm test:architecture` after installing locked workspace dependencies and Java 21. The command verifies the pinned Alloy JAR and writes JUnit results, model instances, and dependency evidence under `artifacts/architecture/`. The [architecture verification guide](docs/architecture/verification.md) includes the container command and the workflow for proposing or changing architecture requirements.
+
 ## Reports and GitHub Actions
 
 - Quick tests produce JUnit and coverage under `artifacts/unit/`.
@@ -69,7 +74,7 @@ docker compose --profile test stop postgres-test
 - Playwright writes HTML, JUnit, and failure diagnostics under `artifacts/playwright/`. Each Compose run writes its own report directory, including the outage suite and Allure report. For tests run from the host, `pnpm report` generates Allure from the local Playwright results.
 - Compose logs and service states are captured in `artifacts/compose/`.
 
-A branch push runs the quick tests. Pull requests to `main` and pushes to `main` run Compose integration, then deploy to `cloud-dev` or `demo` and run read-only smoke checks. The `Merge gate` requires all applicable stages to succeed. Actions summaries record the tested revision, deployment URLs, stage outcomes, and available artifacts for 14 days. Configure `Merge gate` as a required status check for `main`.
+A branch push runs the quick tests. Pull requests to `main` and pushes to `main` require Architecture verification and Compose integration before deploying to `cloud-dev` or `demo` and running read-only smoke checks. Manual CI also requires Architecture verification. The `Merge gate` requires all applicable stages to succeed. Actions summaries record the tested revision, deployment URLs, stage outcomes, and available artifacts for 14 days. Configure `Merge gate` as a required status check for `main`.
 
 See [CI/CD Overview](docs/ci-cd.md) for the workflow stages, GitHub Environment configuration, deployment sequence, local reproduction commands, and recent rollout findings.
 

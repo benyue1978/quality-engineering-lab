@@ -13,17 +13,17 @@ The deployment workflow targets explicit Railway project, environment, and servi
 | Event | Workflow stages | Cloud target |
 | --- | --- | --- |
 | Push to a non-`main` branch | Quick tests | None |
-| Pull request targeting `main` | Quick tests → Compose integration → deploy and smoke → Merge gate | `cloud-dev`; Vercel Preview |
-| Push to `main` | Quick tests → Compose integration → deploy and smoke → Merge gate | `demo`; Vercel Production |
-| Manual `workflow_dispatch` | Quick tests → Compose integration → Merge gate | No deployment |
+| Pull request targeting `main` | Architecture verification and Quick tests → Compose integration → deploy and smoke → Merge gate | `cloud-dev`; Vercel Preview |
+| Push to `main` | Architecture verification and Quick tests → Compose integration → deploy and smoke → Merge gate | `demo`; Vercel Production |
+| Manual `workflow_dispatch` | Architecture verification and Quick tests → Compose integration → Merge gate | No deployment |
 
 `quick.yml` is called by the main CI workflow and also runs on non-`main` branch pushes. The main CI workflow runs for pull requests to `main`, pushes to `main`, and manual dispatches.
 
-The `Merge gate` runs even when a prerequisite fails or is skipped. It passes only when the applicable stages report `success`:
+The `Merge gate` runs even when a prerequisite fails or is skipped. It passes only when the applicable stages report `success`.
 
-- Pull request: quick tests, Compose integration, and the `cloud-dev` deployment plus smoke checks.
-- Push to `main`: quick tests, Compose integration, and the `demo` deployment plus smoke checks.
-- Manual dispatch: quick tests and Compose integration; the deployment stage is skipped.
+- Pull request: Architecture verification, Quick tests, Compose integration, and the `cloud-dev` deployment plus smoke checks.
+- Push to `main`: Architecture verification, Quick tests, Compose integration, and the `demo` deployment plus smoke checks.
+- Manual dispatch: Architecture verification, Quick tests, and Compose integration. The deployment stage is skipped.
 
 The `main` branch currently requires a pull request and the `Merge gate` status check. The required check is strict, so the PR must be current with `main`; enforcement includes administrators. No approving review count is currently required. Force pushes and branch deletion are disabled.
 
@@ -32,6 +32,15 @@ The `main` branch currently requires a pull request and the `Merge gate` status 
 ### Quick tests
 
 The reusable quick workflow installs the locked pnpm workspace dependencies, runs deployment-configuration unit tests, and runs unit and component tests with reports. It uploads the unit results even when a test step fails.
+
+### Architecture verification
+
+The independent job runs alongside Quick tests with read-only repository access. It runs the pinned container form of `pnpm test:architecture` and records the SHA actually checked out. The job publishes JUnit, available Alloy witnesses and counterexamples, dependency evidence, and diagnostics as the `architecture-results` artifact for 14 days. See the [architecture verification guide](architecture/verification.md).
+
+| Architecture verification result | Applicable deployment | Merge gate |
+| --- | --- | --- |
+| `success` | Eligible when Quick tests and Compose succeed | Requires the other applicable stages to succeed |
+| Failed, canceled, skipped, or missing | Blocked | Unsuccessful |
 
 ### Compose integration
 
@@ -42,11 +51,11 @@ After quick tests pass, the workflow runs:
 3. `pnpm typecheck`
 4. `pnpm test:compose`
 
-The Compose suite validates the disposable local stack and its database, API, and browser paths. Compose logs, service state, and available reports are uploaded for diagnosis on both success and failure.
+The Compose suite first compiles the database workspace in isolation, then validates the disposable local stack and its database, API, and browser paths. Compose logs, service state, and available reports are uploaded for diagnosis on both success and failure.
 
 ### Cloud deployment and smoke checks
 
-The deployment job requires both prior stages to succeed and runs inside a GitHub Environment. It uses a per-environment concurrency group and does not cancel an active deployment. Before deploying, it validates the environment configuration and checks Vercel project access. For `demo`, it also refuses to deploy an older queued revision if `main` has advanced.
+The deployment job requires Architecture verification, Quick tests, and Compose integration to succeed and runs inside a GitHub Environment. It uses a per-environment concurrency group and does not cancel an active deployment. Before deploying, it validates the environment configuration and checks Vercel project access. For `demo`, it also refuses to deploy an older queued revision if `main` has advanced.
 
 The job then:
 
@@ -98,6 +107,7 @@ Install the locked dependencies and run the same core checks locally:
 ```sh
 pnpm install --frozen-lockfile
 pnpm test:deployment-config
+pnpm test:architecture
 pnpm test:report
 pnpm lint
 pnpm build
@@ -105,7 +115,7 @@ pnpm typecheck
 pnpm test:compose
 ```
 
-`pnpm ci` runs reports, lint, build, typecheck, and Compose integration. Run `pnpm test:deployment-config` separately because that check is also part of the Quick tests workflow but is not included by `pnpm ci`.
+`pnpm run ci` runs architecture verification, reports, lint, build, typecheck, and Compose integration. Run `pnpm test:deployment-config` separately because that check is also part of the Quick tests workflow but is not included by `pnpm run ci`.
 
 To run the cloud smoke suite manually, provide `BASE_URL`, `API_URL`, and `TEST_ENVIRONMENT`. If the Vercel deployment is protected, provide `VERCEL_AUTOMATION_BYPASS_SECRET` through a secure local environment; never place its value in a command transcript or report.
 

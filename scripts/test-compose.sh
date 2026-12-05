@@ -25,6 +25,7 @@ cleanup() {
 }
 
 trap cleanup EXIT
+docker build --target build-check -f database/Dockerfile . 2>&1 | tee artifacts/compose/database-build.log
 compose build db-init backend frontend test-runner
 
 if [[ "${1:-}" == "--with-unit" ]]; then

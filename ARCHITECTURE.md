@@ -114,6 +114,8 @@ GitHub Actions handles checkout, toolchain setup, caching, credentials, and arti
 
 The first iteration defines separate branch, PR, and `main` stages in the [engineering foundation specification](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#github-actions-and-quality-gates). GitHub Actions deploys the Vercel frontend and Railway backend after the applicable gates pass. Railway migrations run on the private network and block the backend release on failure. GitHub Actions can check the deployed application without direct database access. Add scheduled regression or GHCR publishing when the project needs them.
 
+Architecture verification is a required CI job for pull requests to `main`, pushes to `main`, and manual CI runs. The existing Merge gate and applicable cloud deployments require it to succeed. The [architecture verification guide](docs/architecture/verification.md) defines the design-time workflow, model scope, fitness functions, and implementation evidence.
+
 ## 10. Reports and history
 
 - **Playwright HTML** provides a detailed report for a single run.
@@ -136,6 +138,7 @@ pnpm run up                  Start the full Compose stack
 pnpm run down                Stop Compose
 pnpm build               Build the workspaces
 pnpm test                Run fast workspace tests
+pnpm test:architecture   Verify structural models and workspace conformance
 pnpm test:e2e            Run Playwright end-to-end tests
 pnpm test:regression     Run the full regression suite
 pnpm test:smoke          Run the smoke subset

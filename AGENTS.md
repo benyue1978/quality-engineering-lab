@@ -35,6 +35,14 @@ The frontend accesses application data through the backend API. Independent syst
 - Keep affected implementation, contracts, tests, configuration, and documentation aligned.
 - Preserve unrelated changes in the working tree.
 
+## Architecture changes
+
+Follow the [architecture verification guide](docs/architecture/verification.md) before adding architecture or changing an architectural decision.
+
+- During design, record affected requirement IDs, assumptions, risks, and verification obligations across all applicable layers. Define fitness functions and their acceptance criteria before implementation.
+- Update and run applicable formal specifications before implementation. Resolve unexpected counterexamples and document accepted limitations, omitted layers, and deferrals.
+- Add executable fitness and implementation-conformance checks as early as feasible, preferably before the corresponding production change. Review requirement, model, and test changes together, and rerun affected checks before merge.
+
 ## Work tracking
 
 - Use a GitHub issue for work that needs independent planning or acceptance. Record the problem, scope, and acceptance criteria. Track related implementation, tests, and documentation under that issue.

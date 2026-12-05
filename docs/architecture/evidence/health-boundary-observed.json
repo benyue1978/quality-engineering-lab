@@ -1,0 +1,492 @@
+{
+  "cleanCheckoutRevision": "9cc458939414bf1e5613fcbbcf7680dc1bba0046",
+  "candidateFiles": {
+    "architecture/dependency-cruiser.mjs": "a20e906d28553b2e5cf44385d2a9e02bf14995ba31f6057143e1baf23bdbef62",
+    "architecture/dependencies.mjs": "b633fd190cbbdb574bec818944aafcb43d77f3e2410f28b0c063f646fdd75f89",
+    "architecture/fitness.mjs": "5843916899490228278125a1b1e8fb89a46debd0ed38da058f3d0fa8c7372c9a",
+    "architecture/fixtures.mjs": "5f98e71038763efa0c09d5e989dc7839c0a863779658fc1dd30b975684b04bda",
+    "architecture/dependencies.test.mjs": "e8b52977513a74c208698804615db0f0e7a9b1580db76aa8d67b37421ca15f73"
+  },
+  "toolVersions": {
+    "alloy": "6.2.0",
+    "java": "21.0.8",
+    "node": "24.21.0",
+    "dependencyCruiser": "18.9.0",
+    "pnpm": "10.34.9"
+  },
+  "bounds": "exactly 4 Workspace, exactly 6 Role, exactly 1 Graph",
+  "checks": {
+    "testsBeforeImplementation": {
+      "exitCode": 1,
+      "passed": 12,
+      "failed": 7,
+      "localLog": "artifacts/architecture/task2/extractor-red.txt"
+    },
+    "testsAfterImplementation": {
+      "exitCode": 0,
+      "passed": 22,
+      "failed": 0,
+      "localLog": "artifacts/architecture/task2/unit-green.txt"
+    },
+    "standaloneDesign": {
+      "exitCode": 0,
+      "localLog": "artifacts/architecture/task2/formal-green.txt"
+    }
+  },
+  "stages": {
+    "deepImport": {
+      "exitCode": 1,
+      "modelSha256": "afd047bf6a2cc9efcb7f8b3150b55e43101f3688d4e727d8f243720f00f33dcb",
+      "graphs": {
+        "source": [
+          [
+            "backend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "backend",
+            "database"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "backend/src/health.ts",
+          "specifier": "../../database/src/schema.ts",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "backend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-ts0EQU/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-ts0EQU/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-ts0EQU/output/receipt.json"
+        }
+      ],
+      "violations": [
+        {
+          "commandId": "publicDatabaseEntry",
+          "requirementId": "ARCH-DEP-001",
+          "relation": "source",
+          "message": "ARCH-DEP-001 backend/src/health.ts imports database/src/schema.ts as \"../../database/src/schema.ts\". Use @lab/database.",
+          "evidence": [
+            {
+              "fromFile": "backend/src/health.ts",
+              "specifier": "../../database/src/schema.ts",
+              "toFile": "database/src/schema.ts",
+              "fromWorkspace": "backend",
+              "toWorkspace": "database"
+            }
+          ]
+        }
+      ]
+    },
+    "publicImport": {
+      "exitCode": 0,
+      "modelSha256": "afd047bf6a2cc9efcb7f8b3150b55e43101f3688d4e727d8f243720f00f33dcb",
+      "graphs": {
+        "source": [
+          [
+            "backend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "backend",
+            "database"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "backend/src/health.ts",
+          "specifier": "@lab/database",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "backend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-nLNHap/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-nLNHap/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/fixture/alloy-nLNHap/output/receipt.json"
+        }
+      ],
+      "violations": []
+    },
+    "prohibitedFrontend": {
+      "modelSha256": "1d64b2308b68d3e33f7575d8da9ba16cc58ee54f641b397306540ad22ca3d453",
+      "graphs": {
+        "source": [
+          [
+            "frontend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "backend",
+            "database"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "frontend/src/health.ts",
+          "specifier": "~db/schema",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "frontend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wtNksS/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wtNksS/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wtNksS/output/receipt.json"
+        }
+      ],
+      "violations": [
+        {
+          "commandId": "observedBoundary",
+          "requirementId": "ARCH-DEP-001",
+          "relation": "source",
+          "tuple": [
+            "frontend",
+            "database"
+          ],
+          "message": "ARCH-DEP-001 prohibited source dependency frontend -> database",
+          "evidence": [
+            {
+              "fromFile": "frontend/src/health.ts",
+              "specifier": "~db/schema",
+              "toFile": "database/src/schema.ts",
+              "fromWorkspace": "frontend",
+              "toWorkspace": "database"
+            }
+          ]
+        }
+      ]
+    },
+    "prohibitedManifest": {
+      "modelSha256": "0106dc41a35550bde9ee91814540ff899a0baa20daaa8ccd441f88bb74effc7f",
+      "graphs": {
+        "source": [
+          [
+            "backend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "testing",
+            "backend"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "backend/src/health.ts",
+          "specifier": "@lab/database",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "backend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-ETckd6/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-ETckd6/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-ETckd6/output/receipt.json"
+        }
+      ],
+      "violations": [
+        {
+          "commandId": "observedBoundary",
+          "requirementId": "ARCH-DEP-001",
+          "relation": "manifest",
+          "tuple": [
+            "testing",
+            "backend"
+          ],
+          "message": "ARCH-DEP-001 prohibited manifest dependency testing -> backend",
+          "evidence": [
+            {
+              "fromWorkspace": "testing",
+              "toWorkspace": "backend",
+              "manifest": "testing/package.json",
+              "field": "devDependencies",
+              "name": "@lab/backend"
+            }
+          ]
+        }
+      ]
+    },
+    "workspaceCycle": {
+      "modelSha256": "fb8edf1de8b9119ca614990bea43ae89fd43bb574616c74d7092a42bbd3f2751",
+      "graphs": {
+        "source": [
+          [
+            "backend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "backend",
+            "database"
+          ],
+          [
+            "database",
+            "backend"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "backend/src/health.ts",
+          "specifier": "@lab/database",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "backend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-GXIB9G/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-GXIB9G/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-GXIB9G/output/receipt.json"
+        }
+      ],
+      "violations": [
+        {
+          "commandId": "observedBoundary",
+          "requirementId": "ARCH-DEP-001",
+          "relation": "manifest",
+          "tuple": [
+            "database",
+            "backend"
+          ],
+          "message": "ARCH-DEP-001 prohibited manifest dependency database -> backend",
+          "evidence": [
+            {
+              "fromWorkspace": "database",
+              "toWorkspace": "backend",
+              "manifest": "database/package.json",
+              "field": "optionalDependencies",
+              "name": "@lab/backend"
+            }
+          ]
+        },
+        {
+          "commandId": "observedAcyclic",
+          "requirementId": "ARCH-DEP-002",
+          "relation": "manifest",
+          "cycle": [
+            "backend",
+            "database",
+            "backend"
+          ],
+          "message": "ARCH-DEP-002 manifest workspace cycle backend -> database -> backend",
+          "evidence": [
+            {
+              "fromWorkspace": "backend",
+              "toWorkspace": "database",
+              "manifest": "backend/package.json",
+              "field": "dependencies",
+              "name": "@lab/database"
+            },
+            {
+              "fromWorkspace": "database",
+              "toWorkspace": "backend",
+              "manifest": "database/package.json",
+              "field": "optionalDependencies",
+              "name": "@lab/backend"
+            }
+          ]
+        }
+      ]
+    },
+    "moduleCycle": {
+      "modelSha256": "fbd0d0a7cb34057eb24136f1f191fb4b994da5c2fb820f6ef934f3d427fbaedf",
+      "graphs": {
+        "source": [],
+        "manifest": []
+      },
+      "crossWorkspaceSourceEdges": [],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wlHNeo/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wlHNeo/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-wlHNeo/output/receipt.json"
+        }
+      ],
+      "violations": [
+        {
+          "commandId": "moduleAcyclic",
+          "requirementId": "ARCH-DEP-002",
+          "relation": "source",
+          "cycle": [
+            "backend/src/a.ts",
+            "backend/src/b.ts",
+            "backend/src/a.ts"
+          ],
+          "message": "ARCH-DEP-002 backend module cycle backend/src/a.ts -> backend/src/b.ts -> backend/src/a.ts",
+          "evidence": [
+            {
+              "fromFile": "backend/src/a.ts",
+              "specifier": "./b.ts",
+              "toFile": "backend/src/b.ts",
+              "fromWorkspace": "backend",
+              "toWorkspace": "backend"
+            },
+            {
+              "fromFile": "backend/src/b.ts",
+              "specifier": "./a.ts",
+              "toFile": "backend/src/a.ts",
+              "fromWorkspace": "backend",
+              "toWorkspace": "backend"
+            }
+          ]
+        }
+      ]
+    },
+    "emptyGraphs": {
+      "modelSha256": "fbd0d0a7cb34057eb24136f1f191fb4b994da5c2fb820f6ef934f3d427fbaedf",
+      "graphs": {
+        "source": [],
+        "manifest": []
+      },
+      "crossWorkspaceSourceEdges": [],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-PH86qw/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-PH86qw/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/variants/alloy-PH86qw/output/receipt.json"
+        }
+      ],
+      "violations": []
+    },
+    "cleanCheckout": {
+      "exitCode": 0,
+      "modelSha256": "afd047bf6a2cc9efcb7f8b3150b55e43101f3688d4e727d8f243720f00f33dcb",
+      "graphs": {
+        "source": [
+          [
+            "backend",
+            "database"
+          ]
+        ],
+        "manifest": [
+          [
+            "backend",
+            "database"
+          ]
+        ]
+      },
+      "crossWorkspaceSourceEdges": [
+        {
+          "fromFile": "backend/src/server.ts",
+          "specifier": "@lab/database",
+          "toFile": "database/src/schema.ts",
+          "fromWorkspace": "backend",
+          "toWorkspace": "database"
+        }
+      ],
+      "results": [
+        {
+          "commandId": "observedWitness",
+          "result": "SAT",
+          "evidencePath": "artifacts/architecture/task2/clean-checkout/alloy-lsIs3S/output/receipt.json"
+        },
+        {
+          "commandId": "observedBoundary",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/clean-checkout/alloy-lsIs3S/output/receipt.json"
+        },
+        {
+          "commandId": "observedAcyclic",
+          "result": "UNSAT",
+          "evidencePath": "artifacts/architecture/task2/clean-checkout/alloy-lsIs3S/output/receipt.json"
+        }
+      ],
+      "violations": []
+    }
+  }
+}

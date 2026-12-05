@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url'
 
-export function deploymentGatePassed({ event, ref, quick, compose, cloudDev, demo }) {
-  if (quick !== 'success' || compose !== 'success') return false
+export function deploymentGatePassed({ event, ref, quick, compose, architecture, cloudDev, demo }) {
+  if (quick !== 'success' || compose !== 'success' || architecture !== 'success') return false
 
   if (event === 'pull_request') {
     return cloudDev === 'success'
@@ -20,6 +20,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     ref: process.env.GITHUB_REF,
     quick: process.env.QUICK_RESULT,
     compose: process.env.COMPOSE_RESULT,
+    architecture: process.env.ARCHITECTURE_RESULT,
     cloudDev: process.env.CLOUD_DEV_RESULT,
     demo: process.env.DEMO_RESULT,
   }
