@@ -1,30 +1,82 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
-import { createCompany, listCompanies } from './companies-api'
+import { createCompany, createIdempotencyKey, listCompanies } from './companies-api'
 import type { CompanySummary } from './companies-api'
+
+function sortCompanies(companies: CompanySummary[]) {
+  return [...companies].sort((left, right) =>
+    left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
+  )
+}
 
 export function CompaniesPage() {
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [listLoadFailed, setListLoadFailed] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const listRequestVersion = useRef(0)
+  const loadingMoreRef = useRef(false)
+  const createAttempt = useRef<{ name: string; idempotencyKey: string } | null>(null)
+
+  const refreshCompanies = useCallback(async (failureMessage = 'Companies could not be loaded. Try again.') => {
+    const requestVersion = ++listRequestVersion.current
+    loadingMoreRef.current = false
+    setLoadingMore(false)
+    setLoading(true)
+    try {
+      const result = await listCompanies()
+      if (requestVersion === listRequestVersion.current) {
+        setCompanies(result.companies)
+        setNextCursor(result.nextCursor)
+        setListLoadFailed(false)
+        setError(null)
+      }
+      return requestVersion === listRequestVersion.current
+    } catch {
+      if (requestVersion === listRequestVersion.current) {
+        setListLoadFailed(true)
+        setError(failureMessage)
+      }
+      return false
+    } finally {
+      if (requestVersion === listRequestVersion.current) setLoading(false)
+    }
+  }, [])
+
+  async function loadMoreCompanies() {
+    const cursor = nextCursor
+    if (!cursor || loadingMoreRef.current) return
+    loadingMoreRef.current = true
+    const requestVersion = listRequestVersion.current
+    setLoadingMore(true)
+    try {
+      const result = await listCompanies({ cursor })
+      if (requestVersion !== listRequestVersion.current) return
+      setCompanies((current) => {
+        const existingIds = new Set(current.map(({ id }) => id))
+        return sortCompanies([...current, ...result.companies.filter(({ id }) => !existingIds.has(id))])
+      })
+      setNextCursor(result.nextCursor)
+      setError(null)
+    } catch {
+      if (requestVersion === listRequestVersion.current) {
+        setError('More companies could not be loaded. Try again.')
+      }
+    } finally {
+      loadingMoreRef.current = false
+      if (requestVersion === listRequestVersion.current) setLoadingMore(false)
+    }
+  }
 
   useEffect(() => {
-    let active = true
-    void listCompanies()
-      .then((result) => { if (active) setCompanies(result) })
-      .catch(() => {
-        if (active) {
-          setListLoadFailed(true)
-          setError('Companies could not be loaded. Try again.')
-        }
-      })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [])
+    void refreshCompanies()
+    return () => { listRequestVersion.current += 1 }
+  }, [refreshCompanies])
 
   async function submitCompany(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -37,10 +89,20 @@ export function CompaniesPage() {
     setPending(true)
     setError(null)
     try {
-      const created = await createCompany(normalizedName)
-      setCompanies((current) => [{ ...created, contactCount: 0 }, ...current])
-      setListLoadFailed(false)
+      const idempotencyKey = createAttempt.current?.name === normalizedName
+        ? createAttempt.current.idempotencyKey
+        : createIdempotencyKey()
+      createAttempt.current = { name: normalizedName, idempotencyKey }
+      const created = await createCompany(normalizedName, idempotencyKey)
+      createAttempt.current = null
       setName('')
+      const refreshed = await refreshCompanies(
+        'Company was saved, but the company list could not be refreshed. Reload to see the latest records.',
+      )
+      if (!refreshed) return
+      setCompanies((current) => current.some(({ id }) => id === created.id)
+        ? current
+        : sortCompanies([...current, { ...created, contactCount: 0 }]))
     } catch {
       setError('Company could not be saved. Check the name and try again.')
     } finally {
@@ -92,7 +154,7 @@ export function CompaniesPage() {
             <p className="auth-eyebrow">Your records</p>
             <h2 id="company-list-title">Company list</h2>
           </div>
-          <p className="crm-count">{companies.length} {companies.length === 1 ? 'company' : 'companies'}</p>
+          <p className="crm-count">{companies.length} {companies.length === 1 ? 'company' : 'companies'} loaded</p>
         </div>
         {loading ? <p className="auth-message" role="status">Loading companies…</p> : listLoadFailed ? (
           <p className="crm-empty">Company list unavailable.</p>
@@ -109,6 +171,13 @@ export function CompaniesPage() {
               </li>
             ))}
             {!companies.length && <li className="crm-empty">No companies yet. Add the first one above.</li>}
+            {nextCursor && (
+              <li className="crm-empty">
+                <button className="auth-button" type="button" disabled={loadingMore} onClick={() => void loadMoreCompanies()}>
+                  {loadingMore ? 'Loading…' : 'Load more companies'}
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </section>

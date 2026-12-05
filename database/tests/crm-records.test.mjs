@@ -57,15 +57,26 @@ test("company and contact rows enforce parent ownership and database constraints
         `, [id, email]);
       }
 
+      const companyIdempotencyKey = randomUUID();
       const company = (await target.query(`
-        INSERT INTO company (name, owner_user_id, created_by_user_id)
-        VALUES ('Northstar Fieldworks', $1, $1)
+        INSERT INTO company (name, owner_user_id, created_by_user_id, idempotency_key)
+        VALUES ('Northstar Fieldworks', $1, $1, $2)
         RETURNING id, name, owner_user_id, created_by_user_id, created_at, updated_at
-      `, [ownerId])).rows[0];
+      `, [ownerId, companyIdempotencyKey])).rows[0];
       assert.equal(company.owner_user_id, ownerId);
       assert.equal(company.created_by_user_id, ownerId);
       assert.ok(company.created_at instanceof Date);
       assert.ok(company.updated_at instanceof Date);
+      await assert.rejects(target.query(`
+        INSERT INTO company (name, owner_user_id, created_by_user_id, idempotency_key)
+        VALUES ('Duplicate Operation', $1, $1, $2)
+      `, [ownerId, companyIdempotencyKey]), { code: "23505" });
+      const otherOwnerCompany = await target.query(`
+        INSERT INTO company (name, owner_user_id, created_by_user_id, idempotency_key)
+        VALUES ('Other Owner Company', $1, $1, $2)
+        RETURNING id
+      `, [otherUserId, companyIdempotencyKey]);
+      assert.equal(otherOwnerCompany.rowCount, 1);
 
       await assert.rejects(target.query(`
         INSERT INTO company (name, owner_user_id, created_by_user_id)
@@ -80,16 +91,22 @@ test("company and contact rows enforce parent ownership and database constraints
         VALUES ('Unknown Owner', $1, $1)
       `, [randomUUID()]), { code: "23503" });
 
+      const contactIdempotencyKey = randomUUID();
       const contact = (await target.query(`
-        INSERT INTO contact (company_id, created_by_user_id, name, email)
-        VALUES ($1, $2, 'Ari Rowan', 'ari.rowan@example.test')
+        INSERT INTO contact (company_id, created_by_user_id, name, email, idempotency_key)
+        VALUES ($1, $2, 'Ari Rowan', 'ari.rowan@example.test', $3)
         RETURNING id, company_id, created_by_user_id, name, email, created_at, updated_at
-      `, [company.id, ownerId])).rows[0];
+      `, [company.id, ownerId, contactIdempotencyKey])).rows[0];
       assert.equal(contact.company_id, company.id);
       assert.equal(contact.created_by_user_id, ownerId);
       assert.equal(contact.email, "ari.rowan@example.test");
       assert.ok(contact.created_at instanceof Date);
       assert.ok(contact.updated_at instanceof Date);
+      assert.equal((await target.query("SELECT contact_count FROM company WHERE id = $1", [company.id])).rows[0].contact_count, 1);
+      await assert.rejects(target.query(`
+        INSERT INTO contact (company_id, created_by_user_id, name, idempotency_key)
+        VALUES ($1, $2, 'Duplicate Contact', $3)
+      `, [company.id, ownerId, contactIdempotencyKey]), { code: "23505" });
 
       const effectiveOwner = await target.query(`
         SELECT company.owner_user_id, contact.created_by_user_id
@@ -123,8 +140,17 @@ test("company and contact rows enforce parent ownership and database constraints
       assert.ok(updated.updated_at > company.updated_at);
 
       await runtime.connect();
-      assert.equal((await runtime.query("SELECT count(*)::integer AS count FROM company")).rows[0].count, 1);
+      assert.equal((await runtime.query("SELECT count(*)::integer AS count FROM company")).rows[0].count, 2);
       assert.equal((await runtime.query("SELECT count(*)::integer AS count FROM contact")).rows[0].count, 1);
+      const runtimeContact = await runtime.query(`
+        INSERT INTO contact (company_id, created_by_user_id, name, idempotency_key)
+        VALUES ($1, $2, 'Maya Chen', $3)
+        RETURNING id
+      `, [company.id, ownerId, randomUUID()]);
+      assert.equal((await runtime.query("SELECT contact_count FROM company WHERE id = $1", [company.id])).rows[0].contact_count, 2);
+      assert.equal((await runtime.query("SELECT count(*)::integer AS count FROM contact")).rows[0].count, 2);
+      await target.query("DELETE FROM contact WHERE id = $1", [runtimeContact.rows[0].id]);
+      assert.equal((await target.query("SELECT contact_count FROM company WHERE id = $1", [company.id])).rows[0].contact_count, 1);
       await assert.rejects(runtime.query("UPDATE company SET name = 'Runtime Edit'"), { code: "42501" });
       await assert.rejects(runtime.query("DELETE FROM contact"), { code: "42501" });
     } finally {

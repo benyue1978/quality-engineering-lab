@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AuthUserRepository } from '../auth/repository.ts'
+import { IdempotencyKeyConflictError } from './repository.ts'
 import type { CompanyRepository } from './repository.ts'
+import { decodeCrmCursor, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './pagination.ts'
+import type { CrmCursorKind, PageRequest } from './pagination.ts'
 
 interface CompanyRouteOptions {
   users: AuthUserRepository
@@ -18,6 +21,11 @@ interface ContactBody {
 
 interface CompanyParams {
   companyId: string
+}
+
+interface PageQuery {
+  cursor?: string
+  limit?: number
 }
 
 const errorSchema = {
@@ -64,9 +72,12 @@ const contactSchema = {
 
 const companyListResponse = {
   type: 'object',
-  required: ['companies'],
+  required: ['companies', 'nextCursor'],
   additionalProperties: false,
-  properties: { companies: { type: 'array', items: companySummarySchema } },
+  properties: {
+    companies: { type: 'array', items: companySummarySchema },
+    nextCursor: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+  },
 } as const
 
 const companyResponse = {
@@ -78,11 +89,12 @@ const companyResponse = {
 
 const companyDetailResponse = {
   type: 'object',
-  required: ['company', 'contacts'],
+  required: ['company', 'contacts', 'nextCursor'],
   additionalProperties: false,
   properties: {
     company: companySchema,
     contacts: { type: 'array', items: contactSchema },
+    nextCursor: { anyOf: [{ type: 'string' }, { type: 'null' }] },
   },
 } as const
 
@@ -116,6 +128,28 @@ const companyParamsSchema = {
   additionalProperties: false,
   properties: { companyId: { type: 'string', format: 'uuid' } },
 } as const
+
+const idempotencyHeadersSchema = {
+  type: 'object',
+  required: ['idempotency-key'],
+  properties: { 'idempotency-key': { type: 'string', format: 'uuid' } },
+  additionalProperties: true,
+} as const
+
+const pageQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    cursor: { type: 'string', minLength: 1, maxLength: 512 },
+    limit: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE },
+  },
+} as const
+
+function pageRequest(kind: CrmCursorKind, query: PageQuery): PageRequest | null {
+  const cursor = query.cursor === undefined ? null : decodeCrmCursor(kind, query.cursor)
+  if (query.cursor !== undefined && !cursor) return null
+  return { limit: query.limit ?? DEFAULT_PAGE_SIZE, cursor }
+}
 
 function normalizedName(value: string) {
   const name = value.trim()
@@ -180,32 +214,39 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
     done()
   })
 
-  app.get('/api/companies', {
+  app.get<{ Querystring: PageQuery }>('/api/companies', {
     onRequest: [authenticated],
     schema: {
-      description: 'List companies owned by the authenticated user.',
+      description: `List companies owned by the authenticated user in stable, cursor-based pages. Results are ordered by name and ID; limit defaults to ${DEFAULT_PAGE_SIZE} and cannot exceed ${MAX_PAGE_SIZE}.`,
+      querystring: pageQuerySchema,
       response: {
         200: companyListResponse,
+        400: errorSchema,
         401: errorSchema,
         500: errorSchema,
       },
     },
-  }, async (request) => {
+  }, async (request, reply) => {
+    const page = pageRequest('companies', request.query)
+    if (!page) return reply.code(400).send({ error: 'Invalid pagination cursor' })
     const ownerUserId = request.session.get('userId')!
-    return { companies: await options.companies.listOwned(ownerUserId) }
+    const result = await options.companies.listOwned(ownerUserId, page)
+    return { companies: result.items, nextCursor: result.nextCursor }
   })
 
   app.post<{ Body: CompanyBody }>('/api/companies', {
     onRequest: stateChangingHooks,
     preValidation: [rejectUnexpectedBodyFields(['name'])],
     schema: {
-      description: 'Create a company owned and created by the authenticated user. CSRF protection is required.',
+      description: 'Create a company owned and created by the authenticated user. CSRF protection and a UUID Idempotency-Key are required. Retrying the same key and body replays the original company; reusing the key with a different body returns 409.',
+      headers: idempotencyHeadersSchema,
       body: companyBodySchema,
       response: {
         201: companyResponse,
         400: errorSchema,
         401: errorSchema,
         403: errorSchema,
+        409: errorSchema,
         500: errorSchema,
       },
     },
@@ -213,19 +254,29 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
     const name = normalizedName(request.body.name)
     if (!name) return reply.code(400).send({ error: 'Invalid company name' })
     const ownerUserId = request.session.get('userId')!
-    const company = await options.companies.createCompany({
-      name,
-      ownerUserId,
-      createdByUserId: ownerUserId,
-    })
+    let company
+    try {
+      company = await options.companies.createCompany({
+        name,
+        ownerUserId,
+        createdByUserId: ownerUserId,
+        idempotencyKey: request.headers['idempotency-key'] as string,
+      })
+    } catch (error) {
+      if (error instanceof IdempotencyKeyConflictError) {
+        return reply.code(409).send({ error: 'Idempotency key was used for a different request' })
+      }
+      throw error
+    }
     return reply.code(201).send({ company })
   })
 
-  app.get<{ Params: CompanyParams }>('/api/companies/:companyId', {
+  app.get<{ Params: CompanyParams; Querystring: PageQuery }>('/api/companies/:companyId', {
     onRequest: [authenticated],
     schema: {
-      description: 'Read an owned company and its contacts.',
+      description: `Read an owned company and one cursor-based page of contacts ordered by name and ID. The limit defaults to ${DEFAULT_PAGE_SIZE} and cannot exceed ${MAX_PAGE_SIZE}.`,
       params: companyParamsSchema,
+      querystring: pageQuerySchema,
       response: {
         200: companyDetailResponse,
         400: errorSchema,
@@ -235,8 +286,10 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
       },
     },
   }, async (request, reply) => {
+    const page = pageRequest('contacts', request.query)
+    if (!page) return reply.code(400).send({ error: 'Invalid pagination cursor' })
     const ownerUserId = request.session.get('userId')!
-    const detail = await options.companies.findOwnedWithContacts(request.params.companyId, ownerUserId)
+    const detail = await options.companies.findOwnedWithContacts(request.params.companyId, ownerUserId, page)
     if (!detail) return reply.code(404).send({ error: 'Not Found' })
     return detail
   })
@@ -245,7 +298,8 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
     onRequest: stateChangingHooks,
     preValidation: [rejectUnexpectedBodyFields(['name', 'email'])],
     schema: {
-      description: 'Add a contact to an owned company. The authenticated user is recorded as creator. CSRF protection is required.',
+      description: 'Add a contact to an owned company. The authenticated user is recorded as creator. CSRF protection and a UUID Idempotency-Key are required. Retrying the same key and body replays the original contact; reusing the key with a different body returns 409.',
+      headers: idempotencyHeadersSchema,
       params: companyParamsSchema,
       body: contactBodySchema,
       response: {
@@ -254,6 +308,7 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
         401: errorSchema,
         403: errorSchema,
         404: errorSchema,
+        409: errorSchema,
         500: errorSchema,
       },
     },
@@ -262,13 +317,22 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
     const email = normalizedEmail(request.body.email)
     if (!name || email === undefined) return reply.code(400).send({ error: 'Invalid contact details' })
     const ownerUserId = request.session.get('userId')!
-    const contact = await options.companies.createContact({
-      companyId: request.params.companyId,
-      ownerUserId,
-      createdByUserId: ownerUserId,
-      name,
-      email,
-    })
+    let contact
+    try {
+      contact = await options.companies.createContact({
+        companyId: request.params.companyId,
+        ownerUserId,
+        createdByUserId: ownerUserId,
+        idempotencyKey: request.headers['idempotency-key'] as string,
+        name,
+        email,
+      })
+    } catch (error) {
+      if (error instanceof IdempotencyKeyConflictError) {
+        return reply.code(409).send({ error: 'Idempotency key was used for a different request' })
+      }
+      throw error
+    }
     if (!contact) return reply.code(404).send({ error: 'Not Found' })
     return reply.code(201).send({ contact })
   })

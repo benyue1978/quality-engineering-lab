@@ -20,6 +20,12 @@ export interface Contact {
 export interface CompanyDetail {
   company: Company
   contacts: Contact[]
+  nextCursor: string | null
+}
+
+export interface CompanyPage {
+  companies: CompanySummary[]
+  nextCursor: string | null
 }
 
 export class CompaniesApiError extends Error {
@@ -27,6 +33,17 @@ export class CompaniesApiError extends Error {
     super('Company request failed')
     this.name = 'CompaniesApiError'
   }
+}
+
+export function createIdempotencyKey() {
+  const cryptography = globalThis.crypto
+  if (typeof cryptography.randomUUID === 'function') return cryptography.randomUUID()
+
+  const bytes = cryptography.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -48,7 +65,7 @@ async function csrfToken() {
   return body.token
 }
 
-async function mutate<T>(url: string, body: unknown) {
+async function mutate<T>(url: string, body: unknown, idempotencyKey: string) {
   const token = await csrfToken()
   const response = await fetch(url, {
     method: 'POST',
@@ -57,41 +74,63 @@ async function mutate<T>(url: string, body: unknown) {
     headers: {
       'Content-Type': 'application/json',
       'X-CSRF-Token': token,
+      'Idempotency-Key': idempotencyKey,
     },
     body: JSON.stringify(body),
   })
   return readJson<T>(response)
 }
 
-export async function listCompanies() {
-  const response = await fetch('/api/companies', { credentials: 'same-origin', cache: 'no-store' })
-  const body = await readJson<{ companies?: unknown }>(response)
-  if (!Array.isArray(body.companies)) throw new CompaniesApiError()
-  return body.companies as CompanySummary[]
+function paginationQuery(options?: { cursor?: string; limit?: number }) {
+  const query = new URLSearchParams()
+  if (options?.cursor) query.set('cursor', options.cursor)
+  if (options?.limit !== undefined) query.set('limit', String(options.limit))
+  const value = query.toString()
+  return value ? `?${value}` : ''
 }
 
-export async function createCompany(name: string) {
-  const body = await mutate<{ company?: unknown }>('/api/companies', { name })
+function readNextCursor(value: unknown) {
+  if (value !== null && typeof value !== 'string') throw new CompaniesApiError()
+  return value
+}
+
+export async function listCompanies(options?: { cursor?: string; limit?: number }): Promise<CompanyPage> {
+  const response = await fetch(`/api/companies${paginationQuery(options)}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+  const body = await readJson<{ companies?: unknown; nextCursor?: unknown }>(response)
+  if (!Array.isArray(body.companies)) throw new CompaniesApiError()
+  return { companies: body.companies as CompanySummary[], nextCursor: readNextCursor(body.nextCursor) }
+}
+
+export async function createCompany(name: string, idempotencyKey: string) {
+  const body = await mutate<{ company?: unknown }>('/api/companies', { name }, idempotencyKey)
   if (!body.company || typeof body.company !== 'object') throw new CompaniesApiError()
   return body.company as Company
 }
 
-export async function getCompany(companyId: string) {
-  const response = await fetch(`/api/companies/${encodeURIComponent(companyId)}`, {
+export async function getCompany(companyId: string, options?: { cursor?: string; limit?: number }) {
+  const response = await fetch(`/api/companies/${encodeURIComponent(companyId)}${paginationQuery(options)}`, {
     credentials: 'same-origin',
     cache: 'no-store',
   })
-  const body = await readJson<{ company?: unknown; contacts?: unknown }>(response)
+  const body = await readJson<{ company?: unknown; contacts?: unknown; nextCursor?: unknown }>(response)
   if (!body.company || typeof body.company !== 'object' || !Array.isArray(body.contacts)) {
     throw new CompaniesApiError()
   }
-  return body as CompanyDetail
+  return { ...body, nextCursor: readNextCursor(body.nextCursor) } as CompanyDetail
 }
 
-export async function createContact(companyId: string, input: { name: string; email?: string }) {
+export async function createContact(
+  companyId: string,
+  input: { name: string; email?: string },
+  idempotencyKey: string,
+) {
   const body = await mutate<{ contact?: unknown }>(
     `/api/companies/${encodeURIComponent(companyId)}/contacts`,
     input,
+    idempotencyKey,
   )
   if (!body.contact || typeof body.contact !== 'object') throw new CompaniesApiError()
   return body.contact as Contact

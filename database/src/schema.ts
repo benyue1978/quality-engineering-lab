@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 export const healthMarkerId = 1;
 
@@ -39,17 +39,25 @@ export const company = pgTable("company", {
   name: text("name").notNull(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
   createdByUserId: uuid("created_by_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
+  idempotencyKey: uuid("idempotency_key"),
+  contactCount: integer("contact_count").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check("company_name_nonempty", sql`${table.name} ~ '[^[:space:]]'`),
   index("company_owner_user_id_idx").on(table.ownerUserId),
+  index("company_owner_name_id_idx")
+    .on(table.ownerUserId, table.name, table.id),
+  uniqueIndex("company_owner_idempotency_key_idx")
+    .on(table.ownerUserId, table.idempotencyKey)
+    .where(sql`${table.idempotencyKey} IS NOT NULL`),
 ]);
 
 export const contact = pgTable("contact", {
   id: uuid("id").defaultRandom().primaryKey(),
   companyId: uuid("company_id").notNull().references(() => company.id, { onDelete: "restrict" }),
   createdByUserId: uuid("created_by_user_id").notNull().references(() => appUser.id, { onDelete: "restrict" }),
+  idempotencyKey: uuid("idempotency_key"),
   name: text("name").notNull(),
   email: text("email"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -57,4 +65,9 @@ export const contact = pgTable("contact", {
 }, (table) => [
   check("contact_name_nonempty", sql`${table.name} ~ '[^[:space:]]'`),
   index("contact_company_id_idx").on(table.companyId),
+  index("contact_company_name_id_idx")
+    .on(table.companyId, table.name, table.id),
+  uniqueIndex("contact_creator_idempotency_key_idx")
+    .on(table.createdByUserId, table.idempotencyKey)
+    .where(sql`${table.idempotencyKey} IS NOT NULL`),
 ]);

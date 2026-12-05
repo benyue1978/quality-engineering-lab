@@ -1,17 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { createContact, getCompany } from './companies-api'
+import { createContact, createIdempotencyKey, getCompany } from './companies-api'
 import type { CompanyDetail } from './companies-api'
 
 export function CompanyDetailPage() {
   const { companyId } = useParams()
+  return <CompanyDetailContent key={companyId} companyId={companyId} />
+}
+
+function CompanyDetailContent({ companyId }: { companyId?: string }) {
   const [detail, setDetail] = useState<CompanyDetail | null>(null)
   const [contactName, setContactName] = useState('')
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const createAttempt = useRef<{
+    companyId: string
+    name: string
+    email: string
+    idempotencyKey: string
+  } | null>(null)
+  const loadingMoreRef = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -32,6 +44,31 @@ export function CompanyDetailPage() {
     return () => { active = false }
   }, [companyId])
 
+  async function loadMoreContacts() {
+    if (!companyId || !detail?.nextCursor || loadingMoreRef.current) return
+    const cursor = detail.nextCursor
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    try {
+      const nextPage = await getCompany(companyId, { cursor })
+      setDetail((current) => {
+        if (!current || current.company.id !== nextPage.company.id) return current
+        const existingIds = new Set(current.contacts.map(({ id }) => id))
+        return {
+          ...current,
+          contacts: [...current.contacts, ...nextPage.contacts.filter(({ id }) => !existingIds.has(id))],
+          nextCursor: nextPage.nextCursor,
+        }
+      })
+      setError(null)
+    } catch {
+      setError('More contacts could not be loaded. Try again.')
+    } finally {
+      loadingMoreRef.current = false
+      setLoadingMore(false)
+    }
+  }
+
   async function submitContact(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const normalizedName = contactName.trim()
@@ -45,10 +82,17 @@ export function CompanyDetailPage() {
     setError(null)
     try {
       const normalizedEmail = email.trim()
+      const previousAttempt = createAttempt.current
+      const idempotencyKey = previousAttempt?.companyId === companyId &&
+        previousAttempt.name === normalizedName && previousAttempt.email === normalizedEmail
+        ? previousAttempt.idempotencyKey
+        : createIdempotencyKey()
+      createAttempt.current = { companyId, name: normalizedName, email: normalizedEmail, idempotencyKey }
       const contact = await createContact(companyId, {
         name: normalizedName,
         ...(normalizedEmail && { email: normalizedEmail }),
-      })
+      }, idempotencyKey)
+      createAttempt.current = null
       setDetail((current) => current ? { ...current, contacts: [...current.contacts, contact] } : current)
       setContactName('')
       setEmail('')
@@ -99,6 +143,7 @@ export function CompanyDetailPage() {
           <label htmlFor="contactName">Contact name</label>
           <input
             autoComplete="name"
+            disabled={pending}
             id="contactName"
             name="name"
             maxLength={200}
@@ -111,6 +156,7 @@ export function CompanyDetailPage() {
           <input
             autoComplete="email"
             aria-describedby="contactEmailHint"
+            disabled={pending}
             id="contactEmail"
             name="email"
             type="email"
@@ -139,6 +185,11 @@ export function CompanyDetailPage() {
             ))}
           </ul>
         ) : <p className="crm-empty">No contacts yet.</p>}
+        {detail.nextCursor && (
+          <button className="auth-button" type="button" disabled={loadingMore} onClick={() => void loadMoreContacts()}>
+            {loadingMore ? 'Loading…' : 'Load more contacts'}
+          </button>
+        )}
       </section>
     </main>
   )

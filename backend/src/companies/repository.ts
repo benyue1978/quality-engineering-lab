@@ -1,4 +1,6 @@
 import type { Pool } from 'pg'
+import { encodeCrmCursor } from './pagination.ts'
+import type { PageRequest, PageResult } from './pagination.ts'
 
 export interface Company {
   id: string
@@ -22,27 +24,37 @@ export interface Contact {
 export interface CompanyDetail {
   company: Company
   contacts: Contact[]
+  nextCursor: string | null
 }
 
 export interface NewCompany {
   name: string
   ownerUserId: string
   createdByUserId: string
+  idempotencyKey: string
 }
 
 export interface NewContact {
   companyId: string
   ownerUserId: string
   createdByUserId: string
+  idempotencyKey: string
   name: string
   email: string | null
 }
 
 export interface CompanyRepository {
-  listOwned(ownerUserId: string): Promise<CompanySummary[]>
+  listOwned(ownerUserId: string, page: PageRequest): Promise<PageResult<CompanySummary>>
   createCompany(input: NewCompany): Promise<Company>
-  findOwnedWithContacts(companyId: string, ownerUserId: string): Promise<CompanyDetail | null>
+  findOwnedWithContacts(companyId: string, ownerUserId: string, page: PageRequest): Promise<CompanyDetail | null>
   createContact(input: NewContact): Promise<Contact | null>
+}
+
+export class IdempotencyKeyConflictError extends Error {
+  constructor() {
+    super('Idempotency key was already used for a different request')
+    this.name = 'IdempotencyKeyConflictError'
+  }
 }
 
 interface CompanyRow {
@@ -55,6 +67,7 @@ interface CompanyRow {
 
 interface ContactRow {
   id: string
+  companyId?: string
   name: string
   email: string | null
   createdAt: Date
@@ -72,32 +85,55 @@ function contactRecord(row: ContactRow): Contact {
 export class PostgresCompanyRepository implements CompanyRepository {
   constructor(private readonly pool: Pick<Pool, 'query'>) {}
 
-  async listOwned(ownerUserId: string) {
-    const result = await this.pool.query<CompanyRow>(
-      `SELECT company.id::text AS id, company.name,
-              count(contact.id)::integer AS "contactCount",
-              company.created_at AS "createdAt", company.updated_at AS "updatedAt"
-       FROM company
-       LEFT JOIN contact ON contact.company_id = company.id
-       WHERE company.owner_user_id = $1
-       GROUP BY company.id
-       ORDER BY company.name, company.created_at, company.id`,
-      [ownerUserId],
-    )
-    return result.rows.map((row) => ({ ...companyRecord(row), contactCount: row.contactCount ?? 0 }))
+  async listOwned(ownerUserId: string, page: PageRequest): Promise<PageResult<CompanySummary>> {
+    const result = page.cursor
+      ? await this.pool.query<CompanyRow>(
+        `SELECT id::text AS id, name, contact_count AS "contactCount",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM company
+         WHERE owner_user_id = $1 AND (name, id) > ($2, $3)
+         ORDER BY name, id LIMIT $4`,
+        [ownerUserId, page.cursor.name, page.cursor.id, page.limit + 1],
+      )
+      : await this.pool.query<CompanyRow>(
+        `SELECT id::text AS id, name, contact_count AS "contactCount",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM company WHERE owner_user_id = $1
+         ORDER BY name, id LIMIT $2`,
+        [ownerUserId, page.limit + 1],
+      )
+    const hasNext = result.rows.length > page.limit
+    const rows = hasNext ? result.rows.slice(0, page.limit) : result.rows
+    const last = rows.at(-1)
+    return {
+      items: rows.map((row) => ({ ...companyRecord(row), contactCount: row.contactCount ?? 0 })),
+      nextCursor: hasNext && last ? encodeCrmCursor('companies', last) : null,
+    }
   }
 
   async createCompany(input: NewCompany) {
     const result = await this.pool.query<CompanyRow>(
-      `INSERT INTO company (name, owner_user_id, created_by_user_id)
-       VALUES ($1, $2, $3)
+      `INSERT INTO company (name, owner_user_id, created_by_user_id, idempotency_key)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (owner_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
        RETURNING id::text AS id, name, created_at AS "createdAt", updated_at AS "updatedAt"`,
-      [input.name, input.ownerUserId, input.createdByUserId],
+      [input.name, input.ownerUserId, input.createdByUserId, input.idempotencyKey],
     )
-    return companyRecord(result.rows[0])
+    const inserted = result.rows[0]
+    if (inserted) return companyRecord(inserted)
+
+    const existingResult = await this.pool.query<CompanyRow>(
+      `SELECT id::text AS id, name, created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM company WHERE owner_user_id = $1 AND idempotency_key = $2 LIMIT 1`,
+      [input.ownerUserId, input.idempotencyKey],
+    )
+    const existing = existingResult.rows[0]
+    if (!existing) throw new Error('Company idempotency record could not be found')
+    if (existing.name !== input.name) throw new IdempotencyKeyConflictError()
+    return companyRecord(existing)
   }
 
-  async findOwnedWithContacts(companyId: string, ownerUserId: string) {
+  async findOwnedWithContacts(companyId: string, ownerUserId: string, page: PageRequest): Promise<CompanyDetail | null> {
     const companyResult = await this.pool.query<CompanyRow>(
       `SELECT id::text AS id, name, created_at AS "createdAt", updated_at AS "updatedAt"
        FROM company WHERE id = $1 AND owner_user_id = $2 LIMIT 1`,
@@ -106,24 +142,52 @@ export class PostgresCompanyRepository implements CompanyRepository {
     const row = companyResult.rows[0]
     if (!row) return null
 
-    const contactsResult = await this.pool.query<ContactRow>(
-      `SELECT id::text AS id, name, email, created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM contact WHERE company_id = $1 ORDER BY name, created_at, id`,
-      [companyId],
-    )
-    return { company: companyRecord(row), contacts: contactsResult.rows.map(contactRecord) }
+    const contactsResult = page.cursor
+      ? await this.pool.query<ContactRow>(
+        `SELECT id::text AS id, name, email, created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM contact WHERE company_id = $1 AND (name, id) > ($2, $3)
+         ORDER BY name, id LIMIT $4`,
+        [companyId, page.cursor.name, page.cursor.id, page.limit + 1],
+      )
+      : await this.pool.query<ContactRow>(
+        `SELECT id::text AS id, name, email, created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM contact WHERE company_id = $1 ORDER BY name, id LIMIT $2`,
+        [companyId, page.limit + 1],
+      )
+    const hasNext = contactsResult.rows.length > page.limit
+    const contacts = hasNext ? contactsResult.rows.slice(0, page.limit) : contactsResult.rows
+    const last = contacts.at(-1)
+    return {
+      company: companyRecord(row),
+      contacts: contacts.map(contactRecord),
+      nextCursor: hasNext && last ? encodeCrmCursor('contacts', last) : null,
+    }
   }
 
   async createContact(input: NewContact) {
     const result = await this.pool.query<ContactRow>(
-      `INSERT INTO contact (company_id, created_by_user_id, name, email)
-       SELECT company.id, $3, $4, $5
+      `INSERT INTO contact (company_id, created_by_user_id, name, email, idempotency_key)
+       SELECT company.id, $3, $4, $5, $6
        FROM company
        WHERE company.id = $1 AND company.owner_user_id = $2
+       ON CONFLICT (created_by_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
        RETURNING id::text AS id, name, email, created_at AS "createdAt", updated_at AS "updatedAt"`,
-      [input.companyId, input.ownerUserId, input.createdByUserId, input.name, input.email],
+      [input.companyId, input.ownerUserId, input.createdByUserId, input.name, input.email, input.idempotencyKey],
     )
-    const row = result.rows[0]
-    return row ? contactRecord(row) : null
+    const inserted = result.rows[0]
+    if (inserted) return contactRecord(inserted)
+
+    const existingResult = await this.pool.query<ContactRow>(
+      `SELECT id::text AS id, company_id::text AS "companyId", name, email,
+              created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM contact WHERE created_by_user_id = $1 AND idempotency_key = $2 LIMIT 1`,
+      [input.createdByUserId, input.idempotencyKey],
+    )
+    const existing = existingResult.rows[0]
+    if (!existing) return null
+    if (existing.companyId !== input.companyId || existing.name !== input.name || existing.email !== input.email) {
+      throw new IdempotencyKeyConflictError()
+    }
+    return contactRecord(existing)
   }
 }

@@ -4,6 +4,7 @@ import argon2 from 'argon2'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.ts'
+import { IdempotencyKeyConflictError } from '../src/companies/repository.ts'
 
 type User = {
   id: string
@@ -23,6 +24,7 @@ type Company = {
   createdByUserId: string
   createdAt: Date
   updatedAt: Date
+  idempotencyKey: string
 }
 type Contact = {
   id: string
@@ -32,6 +34,7 @@ type Contact = {
   email: string | null
   createdAt: Date
   updatedAt: Date
+  idempotencyKey: string
 }
 
 function clone<T>(value: T): T {
@@ -43,6 +46,26 @@ function cookieValue(response: { headers: OutgoingHttpHeaders }) {
   const first = Array.isArray(header) ? header[0] : header
   expect(first).toBeTruthy()
   return first!.split(';', 1)[0]
+}
+
+function paginate<T extends { id: string; name: string }>(
+  records: T[],
+  kind: 'companies' | 'contacts',
+  limit: number,
+  cursor: { id: string } | null,
+) {
+  const ordered = [...records].sort((left, right) =>
+    left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
+  )
+  const start = cursor ? Math.max(0, ordered.findIndex(({ id }) => id === cursor.id) + 1) : 0
+  const selected = ordered.slice(start, start + limit + 1)
+  const hasNext = selected.length > limit
+  const items = hasNext ? selected.slice(0, limit) : selected
+  const last = items.at(-1)
+  const nextCursor = hasNext && last
+    ? Buffer.from(JSON.stringify({ kind, id: last.id, name: last.name })).toString('base64url')
+    : null
+  return { items, nextCursor }
 }
 
 class TestSessionStore {
@@ -77,8 +100,8 @@ class CompanyStore {
   readonly companies = new Map<string, Company>()
   readonly contacts = new Map<string, Contact>()
 
-  async listOwned(ownerUserId: string) {
-    return [...this.companies.values()]
+  async listOwned(ownerUserId: string, page: { limit: number; cursor: { id: string } | null }) {
+    const all = [...this.companies.values()]
       .filter((company) => company.ownerUserId === ownerUserId)
       .map((company) => ({
         id: company.id,
@@ -87,23 +110,34 @@ class CompanyStore {
         createdAt: company.createdAt,
         updatedAt: company.updatedAt,
       }))
+    const paged = paginate(all, 'companies', page.limit, page.cursor)
+    return { items: paged.items, nextCursor: paged.nextCursor }
   }
 
-  async createCompany(input: { name: string; ownerUserId: string; createdByUserId: string }) {
+  async createCompany(input: { name: string; ownerUserId: string; createdByUserId: string; idempotencyKey: string }) {
+    const existing = [...this.companies.values()].find((company) =>
+      company.ownerUserId === input.ownerUserId && company.idempotencyKey === input.idempotencyKey,
+    )
+    if (existing) {
+      if (existing.name !== input.name) {
+        throw new IdempotencyKeyConflictError()
+      }
+      return { id: existing.id, name: existing.name, createdAt: existing.createdAt, updatedAt: existing.updatedAt }
+    }
     const now = new Date()
     const company = { ...input, id: randomUUID(), createdAt: now, updatedAt: now }
     this.companies.set(company.id, company)
     return { id: company.id, name: company.name, createdAt: company.createdAt, updatedAt: company.updatedAt }
   }
 
-  async findOwnedWithContacts(companyId: string, ownerUserId: string) {
+  async findOwnedWithContacts(companyId: string, ownerUserId: string, page: { limit: number; cursor: { id: string } | null }) {
     const company = this.companies.get(companyId)
     if (!company || company.ownerUserId !== ownerUserId) return null
+    const paged = paginate([...this.contacts.values()].filter((contact) => contact.companyId === company.id), 'contacts', page.limit, page.cursor)
     return {
       company: { id: company.id, name: company.name, createdAt: company.createdAt, updatedAt: company.updatedAt },
-      contacts: [...this.contacts.values()]
-        .filter((contact) => contact.companyId === company.id)
-        .map(({ id, name, email, createdAt, updatedAt }) => ({ id, name, email, createdAt, updatedAt })),
+      contacts: paged.items.map(({ id, name, email, createdAt, updatedAt }) => ({ id, name, email, createdAt, updatedAt })),
+      nextCursor: paged.nextCursor,
     }
   }
 
@@ -111,11 +145,28 @@ class CompanyStore {
     companyId: string
     ownerUserId: string
     createdByUserId: string
+    idempotencyKey: string
     name: string
     email: string | null
   }) {
     const company = this.companies.get(input.companyId)
     if (!company || company.ownerUserId !== input.ownerUserId) return null
+    const existing = [...this.contacts.values()].find((contact) =>
+      contact.createdByUserId === input.createdByUserId && contact.idempotencyKey === input.idempotencyKey,
+    )
+    if (existing) {
+      if (existing.companyId !== input.companyId || existing.name !== input.name || existing.email !== input.email) {
+        throw new IdempotencyKeyConflictError()
+      }
+      return {
+        id: existing.id,
+        companyId: existing.companyId,
+        name: existing.name,
+        email: existing.email,
+        createdAt: existing.createdAt,
+        updatedAt: existing.updatedAt,
+      }
+    }
     const now = new Date()
     const contact = { ...input, id: randomUUID(), createdAt: now, updatedAt: now }
     this.contacts.set(contact.id, contact)
@@ -185,7 +236,13 @@ describe('company and contact routes', () => {
     return cookieValue(response)
   }
 
-  async function post(cookie: string, url: string, payload: Record<string, unknown>, includeCsrf = true) {
+  async function post(
+    cookie: string,
+    url: string,
+    payload: Record<string, unknown>,
+    includeCsrf = true,
+    idempotencyKey: string | null = randomUUID(),
+  ) {
     const csrf = includeCsrf
       ? await app!.inject({ url: '/api/auth/csrf', headers: { cookie } })
       : undefined
@@ -199,6 +256,7 @@ describe('company and contact routes', () => {
           cookie: cookieValue(csrf),
           'x-csrf-token': csrf.json().token as string,
         }),
+        ...(idempotencyKey && { 'idempotency-key': idempotencyKey }),
       },
       payload,
     })
@@ -250,12 +308,126 @@ describe('company and contact routes', () => {
     expect((await post(otherCookie, `/api/companies/${companyId}/contacts`, { name: 'Unauthorized Contact' })).statusCode).toBe(404)
   })
 
+  it('replays the original company and contact when a create is retried with the same key', async () => {
+    const cookie = await signIn(0)
+    const companyKey = randomUUID()
+    const companyBody = { name: 'Northstar Fieldworks' }
+    const firstCompany = await post(cookie, '/api/companies', companyBody, true, companyKey)
+    const retriedCompany = await post(cookie, '/api/companies', companyBody, true, companyKey)
+
+    expect(firstCompany.statusCode).toBe(201)
+    expect(retriedCompany.statusCode).toBe(201)
+    expect(retriedCompany.json().company.id).toBe(firstCompany.json().company.id)
+    expect(companyStore.companies.size).toBe(1)
+
+    const companyId = firstCompany.json().company.id as string
+    const contactKey = randomUUID()
+    const contactBody = { name: 'Ari Rowan', email: 'ari.rowan@example.test' }
+    const firstContact = await post(cookie, `/api/companies/${companyId}/contacts`, contactBody, true, contactKey)
+    const retriedContact = await post(cookie, `/api/companies/${companyId}/contacts`, contactBody, true, contactKey)
+
+    expect(firstContact.statusCode).toBe(201)
+    expect(retriedContact.statusCode).toBe(201)
+    expect(retriedContact.json().contact.id).toBe(firstContact.json().contact.id)
+    expect(companyStore.contacts.size).toBe(1)
+
+    const companyKeyConflict = await post(cookie, '/api/companies', { name: 'Changed Name' }, true, companyKey)
+    expect(companyKeyConflict.statusCode).toBe(409)
+    const contactKeyConflict = await post(
+      cookie,
+      `/api/companies/${companyId}/contacts`,
+      { name: 'Different Contact' },
+      true,
+      contactKey,
+    )
+    expect(contactKeyConflict.statusCode).toBe(409)
+
+    const intentionalDuplicate = await post(cookie, '/api/companies', companyBody, true, randomUUID())
+    expect(intentionalDuplicate.statusCode).toBe(201)
+    expect(intentionalDuplicate.json().company.id).not.toBe(firstCompany.json().company.id)
+  })
+
+  it('paginates companies and contacts with opaque cursors', async () => {
+    const cookie = await signIn(0)
+    const alpha = await post(cookie, '/api/companies', { name: 'Alpha Company' })
+    const duplicateAlpha = await post(cookie, '/api/companies', { name: 'Alpha Company' })
+    const beta = await post(cookie, '/api/companies', { name: 'Beta Company' })
+    const companyId = alpha.json().company.id as string
+
+    const firstCompanyPage = await app!.inject({ url: '/api/companies?limit=1', headers: { cookie } })
+    expect(firstCompanyPage.statusCode).toBe(200)
+    expect(firstCompanyPage.json().companies).toHaveLength(1)
+    expect(firstCompanyPage.json().companies[0].name).toBe('Alpha Company')
+    const companyCursor = firstCompanyPage.json().nextCursor as string
+    expect(companyCursor).toBeTruthy()
+
+    const secondCompanyPage = await app!.inject({
+      url: `/api/companies?limit=1&cursor=${encodeURIComponent(companyCursor)}`,
+      headers: { cookie },
+    })
+    expect(secondCompanyPage.json().companies).toHaveLength(1)
+    const secondCompanyCursor = secondCompanyPage.json().nextCursor as string
+    const thirdCompanyPage = await app!.inject({
+      url: `/api/companies?limit=1&cursor=${encodeURIComponent(secondCompanyCursor)}`,
+      headers: { cookie },
+    })
+    expect([firstCompanyPage.json().companies[0].id, secondCompanyPage.json().companies[0].id, thirdCompanyPage.json().companies[0].id])
+      .toEqual(expect.arrayContaining([
+        alpha.json().company.id,
+        duplicateAlpha.json().company.id,
+        beta.json().company.id,
+      ]))
+    expect(thirdCompanyPage.json().nextCursor).toBeNull()
+
+    const firstAri = await post(cookie, `/api/companies/${companyId}/contacts`, { name: 'Ari Rowan' })
+    const secondAri = await post(cookie, `/api/companies/${companyId}/contacts`, { name: 'Ari Rowan' })
+    const zoe = await post(cookie, `/api/companies/${companyId}/contacts`, { name: 'Zoe Park' })
+    for (const response of [firstAri, secondAri, zoe]) {
+      expect(response.statusCode).toBe(201)
+    }
+    const firstContactPage = await app!.inject({ url: `/api/companies/${companyId}?limit=1`, headers: { cookie } })
+    expect(firstContactPage.statusCode).toBe(200)
+    expect(firstContactPage.json().contacts).toHaveLength(1)
+    const contactCursor = firstContactPage.json().nextCursor as string
+
+    const secondContactPage = await app!.inject({
+      url: `/api/companies/${companyId}?limit=1&cursor=${encodeURIComponent(contactCursor)}`,
+      headers: { cookie },
+    })
+    const secondContactCursor = secondContactPage.json().nextCursor as string
+    const thirdContactPage = await app!.inject({
+      url: `/api/companies/${companyId}?limit=1&cursor=${encodeURIComponent(secondContactCursor)}`,
+      headers: { cookie },
+    })
+    const contactIds = [
+      firstContactPage.json().contacts[0].id,
+      secondContactPage.json().contacts[0].id,
+      thirdContactPage.json().contacts[0].id,
+    ]
+    expect(contactIds).toEqual(expect.arrayContaining([
+      firstAri.json().contact.id,
+      secondAri.json().contact.id,
+      zoe.json().contact.id,
+    ]))
+    expect(thirdContactPage.json().nextCursor).toBeNull()
+  })
+
+  it('rejects malformed pagination cursors', async () => {
+    const cookie = await signIn(0)
+    expect((await app!.inject({ url: '/api/companies?cursor=invalid', headers: { cookie } })).statusCode).toBe(400)
+  })
+
   it('requires authentication, CSRF, and valid client-owned fields', async () => {
     expect((await app!.inject('/api/companies')).statusCode).toBe(401)
 
     const cookie = await signIn(0)
     const blankName = await post(cookie, '/api/companies', { name: '   ' })
     expect(blankName.statusCode).toBe(400)
+
+    const missingIdempotencyKey = await post(cookie, '/api/companies', { name: 'Missing Key' }, true, null)
+    expect(missingIdempotencyKey.statusCode).toBe(400)
+    const invalidIdempotencyKey = await post(cookie, '/api/companies', { name: 'Invalid Key' }, true, 'not-a-uuid')
+    expect(invalidIdempotencyKey.statusCode).toBe(400)
 
     const suppliedOwner = await post(cookie, '/api/companies', {
       name: 'Northstar Fieldworks',
@@ -276,7 +448,19 @@ describe('company and contact routes', () => {
     const paths = response.json().paths as Record<string, Record<string, unknown>>
     expect(paths['/api/companies']).toHaveProperty('get')
     expect(paths['/api/companies']).toHaveProperty('post')
+    expect((paths['/api/companies'].post as { parameters: Array<Record<string, unknown>> }).parameters)
+      .toContainEqual(expect.objectContaining({ name: 'idempotency-key', in: 'header', required: true }))
+    expect((paths['/api/companies'].get as { parameters: Array<Record<string, unknown>> }).parameters)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'cursor', in: 'query' }),
+        expect.objectContaining({ name: 'limit', in: 'query' }),
+      ]))
     expect(paths['/api/companies/{companyId}']).toHaveProperty('get')
+    expect((paths['/api/companies/{companyId}'].get as { parameters: Array<Record<string, unknown>> }).parameters)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'cursor', in: 'query' }),
+        expect.objectContaining({ name: 'limit', in: 'query' }),
+      ]))
     expect(paths['/api/companies/{companyId}/contacts']).toHaveProperty('post')
   })
 })

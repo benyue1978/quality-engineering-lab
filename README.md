@@ -33,18 +33,18 @@ Existing application users are preserved by the migration as ordinary users. Aft
 
 ## Companies and contacts
 
-Sign in to use the CRM at `/companies`. Create a company with a required name (1–200 characters), open it to see its contacts, and add a contact with a required name and optional email. Each company's owner and creator are assigned from the signed-in account. Contacts belong to one company, and their effective owner is that company's owner. CRM records are private to their owner. The examples and records used in tests are fictional.
+Sign in to use the CRM at `/companies`. Create a company with a required name (1–200 characters), open it to see its contacts, and add a contact with a required name and optional email. The list and detail pages load at most 50 records per request and provide a “Load more” action when another page is available. Each company's owner and creator are assigned from the signed-in account. Contacts belong to one company, and their effective owner is that company's owner. CRM records are private to their owner. The examples and records used in tests are fictional.
 
 The same-origin API exposes these routes:
 
 | Route | Behavior |
 | --- | --- |
-| `GET /api/companies` | List the signed-in user's companies and contact counts. |
-| `POST /api/companies` | Create a company from `{ "name": "Example Company" }`. The server assigns owner and creator. |
-| `GET /api/companies/{companyId}` | Read an owned company and its contacts. |
-| `POST /api/companies/{companyId}/contacts` | Add a contact from `{ "name": "Example Contact", "email": "contact@example.test" }`; email is optional. |
+| `GET /api/companies?limit=50&cursor=…` | List up to 50 of the signed-in user's companies and contact counts. `limit` defaults to 50 (maximum 50); pass `nextCursor` as `cursor` to continue. |
+| `POST /api/companies` | Create a company from `{ "name": "Example Company" }`. The server assigns owner and creator. Send a UUID `Idempotency-Key`; retrying the same key and body replays the result. |
+| `GET /api/companies/{companyId}?limit=50&cursor=…` | Read an owned company and up to 50 contacts. Use `nextCursor` to continue. |
+| `POST /api/companies/{companyId}/contacts` | Add a contact from `{ "name": "Example Contact", "email": "contact@example.test" }`; email is optional. Send a UUID `Idempotency-Key` to replay an uncertain retry. |
 
-Successful creates return `201`; reads return `200`. Invalid bodies return `400`, unauthenticated requests return `401`, and missing or other users' company IDs return `404`. A POST first obtains a session-bound token from `GET /api/auth/csrf` and sends it in `X-CSRF-Token`. The API rejects client-supplied ownership or creator fields.
+Successful creates return `201`; reads return `200`. Invalid bodies, pagination parameters, or cursors return `400`; reusing an idempotency key with a different request body returns `409`; unauthenticated requests return `401`; and missing or other users' company IDs return `404`. A POST first obtains a session-bound token from `GET /api/auth/csrf` and sends it in `X-CSRF-Token`. The API rejects client-supplied ownership or creator fields. Company names remain non-unique; a deliberate new same-name company uses a new idempotency key.
 
 For local automation or disposable tests, you can still explicitly provision two demo accounts. Export the four `DEMO_USER_*` values only for that command and use the migration identity. This command is not part of startup, migrations, or cloud deployment. For the Compose database, run:
 
