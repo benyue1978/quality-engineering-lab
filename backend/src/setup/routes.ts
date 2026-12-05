@@ -103,9 +103,10 @@ function rejectNonStringFields(request: FastifyRequest, reply: FastifyReply, don
 
 export function registerSetupRoutes(app: FastifyInstance, options: SetupRouteOptions) {
   app.get('/api/setup/status', {
+    config: { rateLimit: { max: 60, timeWindow: 60_000 } },
     schema: {
       description: 'Report whether the first administrator still needs to be created.',
-      response: { 200: setupStatusSchema },
+      response: { 200: setupStatusSchema, 429: errorSchema },
     },
   }, async () => ({ required: !(await options.repository.hasAdministrator()) }))
 

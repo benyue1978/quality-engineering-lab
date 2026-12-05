@@ -209,6 +209,25 @@ describe('administrative user routes', () => {
     expect(noCsrf.statusCode).toBe(403)
   })
 
+  it('limits repeated administrator user-list reads by client IP', async () => {
+    const cookie = await signIn(admin.email, adminPassword)
+    const remoteAddress = '192.0.2.30'
+    for (let request = 0; request < 60; request += 1) {
+      const response = await app!.inject({ url: '/api/admin/users', headers: { cookie }, remoteAddress })
+      expect(response.statusCode).toBe(200)
+    }
+
+    const limited = await app!.inject({ url: '/api/admin/users', headers: { cookie }, remoteAddress })
+    expect(limited.statusCode).toBe(429)
+    expect(limited.headers['cache-control']).toBe('no-store')
+    expect(limited.json().error).toBe('Too many user-management requests. Try again later.')
+
+    const otherIp = await app!.inject({
+      url: '/api/admin/users', headers: { cookie }, remoteAddress: '192.0.2.31',
+    })
+    expect(otherIp.statusCode).toBe(200)
+  })
+
   it('lists, creates, reads, and updates users without exposing credentials or changing IDs', async () => {
     const cookie = await signIn(admin.email, adminPassword)
     const list = await app!.inject({ url: '/api/admin/users', headers: { cookie } })

@@ -53,7 +53,7 @@ All account transitions retain the UUID. Future CRM ownership and audit foreign 
 
 Replace the environment-backed first-admin command with a first-run setup page and public setup API. The frontend checks `GET /api/setup/status` before showing authenticated application routes. When no row with `role = 'admin'` exists, it shows the setup form; otherwise it routes to sign-in. The check considers any administrator row, including a deactivated one, so setup cannot reopen after an administrator is later deactivated.
 
-`POST /api/setup/admin` accepts `email`, `displayName`, and `password`. It applies the existing normalization and length limits, hashes with Argon2id, and creates an active administrator. The route is public only before the first administrator exists and applies the existing CSRF and same-origin protections, no-store responses, and a per-IP rate limit. It acquires a fixed PostgreSQL transaction advisory lock, checks for any administrator row, and inserts within that transaction. Concurrent setup requests therefore have one winner; later requests return a generic conflict and cannot create additional administrators. On success, it establishes the new administrator's session. Passwords and hashes are never logged or returned.
+`GET /api/setup/status` and `POST /api/setup/admin` are limited to 60 and 5 requests per minute per client IP, respectively. The POST route is public only before the first administrator exists and applies the existing CSRF and same-origin protections and no-store response policy. It acquires a fixed PostgreSQL transaction advisory lock, checks for any administrator row, and inserts within that transaction. Concurrent setup requests therefore have one winner; later requests return a generic conflict and cannot create additional administrators. On success, it establishes the new administrator's session. Passwords and hashes are never logged or returned.
 
 The setup page is intended for the operator's first visit to a newly deployed environment. Until an administrator row exists, a visitor who can reach the page can attempt first setup; operators should restrict access to the deployment during this short setup window when the environment is publicly reachable. After setup, the API is permanently closed unless an operator deliberately removes all administrator rows out of band.
 
@@ -62,6 +62,8 @@ Fresh migrations leave `app_user` empty. Existing environments keep their previo
 ## API contract
 
 Management routes are under `/api/admin/users` and use the existing same-origin `/api` path, CSRF protection, and no-store response policy.
+
+Administrator list and detail reads are limited to 60 requests per minute per client IP to bound database load.
 
 Email input is trimmed, lowercased, syntactically validated, and limited to 254 characters. `displayName` is trimmed and must contain 1–100 characters. Initial passwords follow the established 12–1024 character policy. Role input accepts only `user` or `admin`. Timestamp response fields are ISO 8601 UTC instants.
 
@@ -109,7 +111,7 @@ Update `ARCHITECTURE.md` with the runtime privilege decision and timestamp conve
 ## Risks and mitigations
 
 - **Runtime app-user writes broaden the blast radius of a backend compromise.** Keep the grant to `SELECT`, `INSERT`, and `UPDATE`, enforce admin checks on every route, use database constraints, and retain the migration identity for schema changes only.
-- **First-admin setup is publicly reachable before initialization completes.** Limit the setup window operationally; the endpoint is CSRF-protected, same-origin-only, rate-limited, serialized, and permanently disabled once any admin row exists.
+- **First-admin setup is publicly reachable before initialization completes.** Limit the setup window operationally; its status and create routes are rate-limited, and creation is CSRF-protected, same-origin-only, serialized, and permanently disabled once any admin row exists.
 - **Concurrent admin changes could lock out all administrators.** Serialize account role/status transitions in a database transaction, check the resulting active-admin count, and verify concurrent cases where practical.
 - **Old timestamps cannot be reconstructed.** Preserve known user creation dates; use migration time for unknown legacy values and document this as the start of reliable update history.
 - **Sensitive data can leak through test artifacts.** Responses and logs omit credentials/hashes; setup, auth, and admin browser tests disable traces and screenshots; generated test secrets are checked against reports.

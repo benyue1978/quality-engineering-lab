@@ -154,6 +154,22 @@ describe('first-run setup routes', () => {
     await expectSetupStatus(true)
   })
 
+  it('limits repeated setup-status reads by client IP', async () => {
+    const remoteAddress = '192.0.2.20'
+    for (let request = 0; request < 60; request += 1) {
+      const response = await app.inject({ url: '/api/setup/status', remoteAddress })
+      expect(response.statusCode).toBe(200)
+    }
+
+    const limited = await app.inject({ url: '/api/setup/status', remoteAddress })
+    expect(limited.statusCode).toBe(429)
+    expect(limited.headers['cache-control']).toBe('no-store')
+    expect(responseJson(limited).error).toBe('Too many setup attempts. Try again later.')
+
+    const otherIp = await app.inject({ url: '/api/setup/status', remoteAddress: '192.0.2.21' })
+    expect(otherIp.statusCode).toBe(200)
+  })
+
   it.each([
     ['active', null],
     ['deactivated', new Date('2026-01-01T00:00:00Z')],

@@ -30,6 +30,7 @@ const errorSchema = {
 } as const
 
 const roleSchema = { type: 'string', enum: ['user', 'admin'] } as const
+const userReadRateLimit = { max: 60, timeWindow: 60_000 }
 
 const userSchema = {
   type: 'object',
@@ -150,10 +151,11 @@ export function registerUserRoutes(app: FastifyInstance, options: UserRouteOptio
   })
 
   app.get('/api/admin/users', {
+    config: { rateLimit: userReadRateLimit },
     preHandler: administrator,
     schema: {
       description: 'List application users. Administrator access is required.',
-      response: { 200: listResponseSchema, 401: errorSchema, 403: errorSchema },
+      response: { 200: listResponseSchema, 401: errorSchema, 403: errorSchema, 429: errorSchema },
     },
   }, async () => {
     const users = await options.users.list()
@@ -161,11 +163,12 @@ export function registerUserRoutes(app: FastifyInstance, options: UserRouteOptio
   })
 
   app.get<{ Params: { id: string } }>('/api/admin/users/:id', {
+    config: { rateLimit: userReadRateLimit },
     preHandler: administrator,
     schema: {
       description: 'Read one application user. Administrator access is required.',
       params: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string', format: 'uuid' } } },
-      response: { 200: userResponseSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema },
+      response: { 200: userResponseSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 429: errorSchema },
     },
   }, async (request, reply) => {
     const user = await options.users.findById(request.params.id)
