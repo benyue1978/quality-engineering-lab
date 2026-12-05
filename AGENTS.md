@@ -106,6 +106,8 @@ Preserve the quality gates and deployment constraints defined in the architectur
 
 Do not discard unrelated working-tree changes or perform destructive Git operations.
 
+For every new task, fetch the latest `origin/main` and create a fresh task branch from it. Do not continue from a previous task's branch.
+
 Commit, push, merge, or deploy only when authorized by the task or the established workflow.
 
 Before completing an implementation task, review the diff and run the relevant verification.
