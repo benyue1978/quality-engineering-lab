@@ -71,6 +71,8 @@ The Compose database credentials are intended for local use. For deployment, eac
 
 For host-based Playwright, install Chromium once with `pnpm --filter @lab/testing exec playwright install chromium`. Start the application and run `pnpm test:system`. To test full Compose from the host, set `BASE_URL=http://127.0.0.1:8080`. The container runner image already includes Chromium.
 
+See [testing/README.md](testing/README.md) for how Playwright test accounts are generated and isolated, and how the first-run and administrator E2E suites run.
+
 To run the database suite independently, start the disposable PostgreSQL service. The suite creates and removes a uniquely named database.
 
 ```sh
