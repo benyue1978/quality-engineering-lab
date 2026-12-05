@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { Client, Pool } from 'pg'
 import { PostgresUserManagementRepository, UserConflictError } from '../src/users/repository.ts'
 
@@ -61,6 +61,10 @@ describePostgres('PostgreSQL user management transactions', () => {
     await admin?.end()
   }, 30_000)
 
+  beforeEach(async () => {
+    await pool!.query('TRUNCATE app_session, app_user')
+  })
+
   async function createUser(role: 'user' | 'admin') {
     const email = `${role}-${randomUUID()}@example.test`
     const result = await pool!.query<{ id: string }>(
@@ -88,6 +92,48 @@ describePostgres('PostgreSQL user management transactions', () => {
       `SELECT count(*)::integer AS count FROM app_user WHERE role = 'admin' AND deactivated_at IS NULL`,
     )
     expect(activeAdmins.rows[0].count).toBe(1)
+  })
+
+  it('preserves one active administrator across concurrent deactivation and demotion', async () => {
+    const firstAdminId = await createUser('admin')
+    const secondAdminId = await createUser('admin')
+
+    const results = await Promise.allSettled([
+      repository.deactivate(firstAdminId),
+      repository.update(secondAdminId, { role: 'user' }),
+    ])
+    const activeAdmins = await pool!.query<{ count: number }>(
+      `SELECT count(*)::integer AS count FROM app_user WHERE role = 'admin' AND deactivated_at IS NULL`,
+    )
+    expect(activeAdmins.rows[0].count).toBe(1)
+
+    const successes = results.filter((result) => result.status === 'fulfilled' && result.value !== null)
+    const conflicts = results.filter((result) => result.status === 'rejected' && result.reason instanceof UserConflictError)
+    expect(successes).toHaveLength(1)
+    expect(conflicts).toHaveLength(1)
+  })
+
+  it('advances the authentication version on deactivation and keeps it after reactivation', async () => {
+    const userId = await createUser('user')
+    const initial = await pool!.query<{ authVersion: number }>(
+      'SELECT auth_version AS "authVersion" FROM app_user WHERE id = $1',
+      [userId],
+    )
+    expect(initial.rows[0].authVersion).toBe(0)
+
+    await repository.deactivate(userId)
+    const deactivated = await pool!.query<{ authVersion: number }>(
+      'SELECT auth_version AS "authVersion" FROM app_user WHERE id = $1',
+      [userId],
+    )
+    expect(deactivated.rows[0].authVersion).toBe(1)
+
+    await repository.reactivate(userId)
+    const reactivated = await pool!.query<{ authVersion: number }>(
+      'SELECT auth_version AS "authVersion" FROM app_user WHERE id = $1',
+      [userId],
+    )
+    expect(reactivated.rows[0].authVersion).toBe(1)
   })
 
   it('rolls back deactivation and session revocation when deleting sessions fails', async () => {

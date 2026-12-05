@@ -75,7 +75,7 @@ test("authentication migration leaves users empty until explicit demo provisioni
       }
 
       const queryUsers = async () => (await target.query(`
-        SELECT id, email, display_name, role, deactivated_at, password_hash FROM app_user ORDER BY email
+        SELECT id, email, display_name, role, deactivated_at, auth_version, password_hash FROM app_user ORDER BY email
       `)).rows;
       const firstRun = await queryUsers();
       assert.equal(firstRun.length, 2);
@@ -86,6 +86,7 @@ test("authentication migration leaves users empty until explicit demo provisioni
       assert.deepEqual(firstRun.map(({ display_name }) => display_name), firstRun.map(({ email }) => email.split("@", 1)[0]));
       assert.deepEqual(firstRun.map(({ role }) => role), ["user", "user"]);
       assert.deepEqual(firstRun.map(({ deactivated_at }) => deactivated_at), [null, null]);
+      assert.deepEqual(firstRun.map(({ auth_version }) => auth_version), [0, 0]);
       assert.notEqual(firstRun[0].id, firstRun[1].id);
       for (const user of firstRun) assert.match(user.password_hash, /^\$argon2id\$/);
 
@@ -180,9 +181,10 @@ test("administrative user migration preserves legacy users as ordinary users", {
       `, [id, email, passwordHash, createdAt]);
 
       await applyMigration("0003_administrative_user_management.sql");
+      await applyMigration("0004_auth_version.sql");
 
       const { rows } = await target.query(`
-        SELECT id, email, password_hash, role, updated_at,
+        SELECT id, email, password_hash, role, auth_version, updated_at,
           created_at = $1::timestamptz AS created_at_preserved
         FROM app_user
       `, [createdAt]);
@@ -192,6 +194,7 @@ test("administrative user migration preserves legacy users as ordinary users", {
       assert.equal(user.email, email);
       assert.equal(user.password_hash, passwordHash);
       assert.equal(user.role, "user");
+      assert.equal(user.auth_version, 0);
       assert.equal(user.created_at_preserved, true);
       assert.ok(user.updated_at instanceof Date);
     } finally {

@@ -19,6 +19,7 @@ type User = {
   createdAt: Date
   updatedAt: Date
   deactivatedAt: Date | null
+  authVersion: number
 }
 
 function clone<T>(value: T): T {
@@ -79,7 +80,7 @@ class UserStore {
   async create(input: { email: string; displayName: string; passwordHash: string; role: User['role'] }) {
     if ([...this.records.values()].some((user) => user.email === input.email)) throw new UserConflictError()
     const now = new Date()
-    const user = { ...input, id: randomUUID(), status: 'active' as const, createdAt: now, updatedAt: now, deactivatedAt: null }
+    const user = { ...input, id: randomUUID(), status: 'active' as const, createdAt: now, updatedAt: now, deactivatedAt: null, authVersion: 0 }
     this.records.set(user.id, user)
     return user
   }
@@ -101,6 +102,7 @@ class UserStore {
     if (user.role === 'admin' && !user.deactivatedAt && this.activeAdmins() === 1) throw new UserConflictError()
     user.deactivatedAt = new Date()
     user.status = 'deactivated'
+    user.authVersion += 1
     user.updatedAt = new Date()
     return user
   }
@@ -138,13 +140,13 @@ describe('administrative user routes', () => {
       id: randomUUID(), email: 'admin@example.test', displayName: 'Administrator', role: 'admin',
       status: 'active',
       passwordHash: await argon2.hash(adminPassword, { type: argon2.argon2id }),
-      createdAt: now, updatedAt: now, deactivatedAt: null,
+      createdAt: now, updatedAt: now, deactivatedAt: null, authVersion: 0,
     }
     regular = {
       id: randomUUID(), email: 'regular@example.test', displayName: 'Regular User', role: 'user',
       status: 'active',
       passwordHash: await argon2.hash(regularPassword, { type: argon2.argon2id }),
-      createdAt: now, updatedAt: now, deactivatedAt: null,
+      createdAt: now, updatedAt: now, deactivatedAt: null, authVersion: 0,
     }
     users.records.set(admin.id, admin)
     users.records.set(regular.id, regular)
@@ -283,6 +285,19 @@ describe('administrative user routes', () => {
     const reactivate = await mutate(cookie, 'POST', `/api/admin/users/${regular.id}/reactivate`)
     expect(reactivate.statusCode).toBe(200)
     expect(reactivate.json().user).toMatchObject({ id: regular.id, status: 'active', deactivatedAt: null })
+  })
+
+  it('rejects an administrator session issued before deactivation after reactivation', async () => {
+    const adminCookie = await signIn(admin.email, adminPassword)
+    const promoted = await mutate(adminCookie, 'PATCH', `/api/admin/users/${regular.id}`, { role: 'admin' })
+    expect(promoted.statusCode).toBe(200)
+    const staleCookie = await signIn(regular.email, regularPassword)
+
+    expect((await mutate(adminCookie, 'POST', `/api/admin/users/${regular.id}/deactivate`)).statusCode).toBe(200)
+    expect((await mutate(adminCookie, 'POST', `/api/admin/users/${regular.id}/reactivate`)).statusCode).toBe(200)
+
+    const staleAdminRequest = await app!.inject({ url: '/api/admin/users', headers: { cookie: staleCookie } })
+    expect(staleAdminRequest.statusCode).toBe(401)
   })
 
   it('publishes all management routes and schemas in OpenAPI', async () => {

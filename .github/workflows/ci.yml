@@ -264,6 +264,12 @@ jobs:
           deploy_service "$RAILWAY_MIGRATION_SERVICE_ID"
           deploy_service "$RAILWAY_SERVICE_ID"
 
+      - name: Initialize cloud-dev test administrator when needed
+        if: env.DEPLOYMENT_ENVIRONMENT == 'cloud-dev'
+        env:
+          API_URL: ${{ env.RAILWAY_API_ORIGIN }}
+        run: node scripts/bootstrap-cloud-dev-admin.mjs
+
       - name: Deploy Vercel frontend
         id: vercel
         env:

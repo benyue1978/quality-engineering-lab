@@ -29,7 +29,7 @@ async function expectRowValues(row: Locator, values: string[], description: stri
   }, description);
 }
 
-test('manages user accounts from the same-origin admin UI', { tag: '@credential-sensitive' }, async ({ page }) => {
+test('manages user accounts from the same-origin admin UI', { tag: ['@credential-sensitive', '@admin-stateful'] }, async ({ page }) => {
   const admin = firstAdminCredentials();
   const email = `browser-managed-${randomUUID()}@example.test`;
   const updatedEmail = `browser-updated-${randomUUID()}@example.test`;

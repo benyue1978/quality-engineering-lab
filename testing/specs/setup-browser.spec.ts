@@ -13,7 +13,7 @@ import {
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-test('creates the first administrator from the browser and closes setup', { tag: '@credential-sensitive' }, async ({ page, browser, baseURL }) => {
+test('creates the first administrator from the browser and closes setup', { tag: ['@credential-sensitive', '@first-run'] }, async ({ page, browser, baseURL }) => {
   await browserAction(() => page.goto('/setup'), 'Could not open setup.');
   await expectBrowserCondition(
     () => page.getByRole('heading', { name: /create (the |your )?first administrator/i }).isVisible(),

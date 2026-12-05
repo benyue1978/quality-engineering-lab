@@ -12,6 +12,7 @@ type User = {
   role: 'user' | 'admin'
   passwordHash: string
   deactivatedAt: Date | null
+  authVersion: number
 }
 type SessionValue = Record<string, unknown>
 type StoreCallback = (error?: Error) => void
@@ -84,6 +85,7 @@ describe('authentication routes', () => {
       role: 'user',
       passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
       deactivatedAt: null,
+      authVersion: 0,
     }
     sessionStore = new TestSessionStore()
     const users = {
@@ -231,6 +233,22 @@ describe('authentication routes', () => {
     expect(logout.statusCode).toBe(204)
   })
 
+  it('limits CSRF token issuance from one client address', async () => {
+    const remoteAddress = '192.0.2.30'
+    for (let request = 0; request < 60; request += 1) {
+      const response = await app!.inject({ url: '/api/auth/csrf', remoteAddress })
+      expect(response.statusCode).toBe(200)
+    }
+
+    const limited = await app!.inject({ url: '/api/auth/csrf', remoteAddress })
+    expect(limited.statusCode).toBe(429)
+    expect(limited.headers['cache-control']).toBe('no-store')
+    expect(limited.json()).toEqual({ error: 'Too many authentication requests. Try again later.' })
+
+    const otherIp = await app!.inject({ url: '/api/auth/csrf', remoteAddress: '192.0.2.31' })
+    expect(otherIp.statusCode).toBe(200)
+  })
+
   it('fails closed when PostgreSQL session reads fail and leaves health public', async () => {
     const preAuth = await csrf()
     const loginResponse = await login(preAuth.cookie, preAuth.token)
@@ -263,6 +281,21 @@ describe('authentication routes', () => {
     const current = await app!.inject({ url: '/api/auth/me', headers: { cookie } })
     expect(current.statusCode).toBe(401)
     expect(sessionStore.destroyed).toHaveLength(destructionCount + 1)
+  })
+
+  it('rejects a session issued before deactivation even after the account is reactivated', async () => {
+    const preAuth = await csrf()
+    const loginResponse = await login(preAuth.cookie, preAuth.token)
+    expect(loginResponse.statusCode).toBe(200)
+    const cookie = cookieValue(loginResponse)
+
+    user.deactivatedAt = new Date()
+    user.authVersion += 1
+    user.deactivatedAt = null
+
+    const current = await app!.inject({ url: '/api/auth/me', headers: { cookie } })
+    expect(current.statusCode).toBe(401)
+    expect(sessionStore.destroyed.length).toBeGreaterThan(0)
   })
 
   it('publishes the authentication routes in OpenAPI', async () => {

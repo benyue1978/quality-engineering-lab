@@ -113,7 +113,7 @@ compose build db-init backend frontend test-runner
 # Backend integration tests in --with-unit use TEST_DATABASE_URL, so start its disposable PostgreSQL first.
 compose up -d --wait --wait-timeout 120 postgres-test
 if [[ "${1:-}" == "--with-unit" ]]; then
-  compose run --rm --no-deps test-runner pnpm test:report
+  compose run --rm --no-deps test-runner sh -lc 'pnpm --filter @lab/database build && pnpm test:report'
 fi
 
 # The setup API race gets its own freshly initialized database and network.

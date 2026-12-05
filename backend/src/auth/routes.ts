@@ -72,6 +72,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
   }
 
   app.get('/api/auth/csrf', {
+    config: { rateLimit: { max: 60, timeWindow: 60_000 } },
     schema: {
       description: 'Issue a no-store CSRF token for the current browser session.',
       response: {
@@ -81,6 +82,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
           additionalProperties: false,
           properties: { token: { type: 'string' } },
         },
+        429: authErrorSchema,
       },
     },
   }, async (_request, reply) => ({ token: reply.generateCsrf() }))
@@ -136,6 +138,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
 
     await request.session.regenerate()
     request.session.set('userId', user.id)
+    request.session.set('authVersion', user.authVersion)
     return reply.send({ user: publicUser(user) })
   })
 
@@ -180,7 +183,8 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
     if (!userId) return reply.code(401).send({ error: 'Authentication required' })
 
     const user = await options.users.findById(userId)
-    if (!user) {
+    const authVersion = request.session.get('authVersion') ?? 0
+    if (!user || user.authVersion !== authVersion) {
       await request.session.destroy()
       return reply.code(401).send({ error: 'Authentication required' })
     }

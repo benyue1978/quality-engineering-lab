@@ -53,6 +53,9 @@ interface UserRow {
   deactivatedAt: Date | null
 }
 
+const administratorLockNamespace = 0x51454c // "QEL", reserved for application advisory locks.
+const activeAdministratorLockKey = 19
+
 function mapUser(row: UserRow): ManagedUser {
   return {
     ...row,
@@ -97,18 +100,27 @@ export class PostgresUserManagementRepository implements UserManagementRepositor
   }
 
   async create(input: NewManagedUser) {
+    const client = await this.pool.connect()
     try {
-      const result = await this.pool.query<UserRow>(
-        `INSERT INTO app_user (email, display_name, role, password_hash)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id::text AS id, email, display_name AS "displayName", role,
-                   created_at AS "createdAt", updated_at AS "updatedAt", deactivated_at AS "deactivatedAt"`,
-        [input.email, input.displayName, input.role, input.passwordHash],
-      )
-      return mapUser(result.rows[0])
-    } catch (error) {
-      if (isUniqueViolation(error)) throw new UserConflictError()
-      throw error
+      await client.query('BEGIN')
+      try {
+        if (input.role === 'admin') await this.lockAdministratorChanges(client)
+        const result = await client.query<UserRow>(
+          `INSERT INTO app_user (email, display_name, role, password_hash)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id::text AS id, email, display_name AS "displayName", role,
+                     created_at AS "createdAt", updated_at AS "updatedAt", deactivated_at AS "deactivatedAt"`,
+          [input.email, input.displayName, input.role, input.passwordHash],
+        )
+        await client.query('COMMIT')
+        return mapUser(result.rows[0])
+      } catch (error) {
+        await client.query('ROLLBACK')
+        if (isUniqueViolation(error)) throw new UserConflictError()
+        throw error
+      }
+    } finally {
+      client.release()
     }
   }
 
@@ -117,7 +129,7 @@ export class PostgresUserManagementRepository implements UserManagementRepositor
     try {
       await client.query('BEGIN')
       try {
-        if (input.role === 'user') await this.lockActiveAdmins(client)
+        if (input.role !== undefined) await this.lockAdministratorChanges(client)
         const current = await readUser(client, id, true)
         if (!current) {
           await client.query('COMMIT')
@@ -170,7 +182,7 @@ export class PostgresUserManagementRepository implements UserManagementRepositor
     try {
       await client.query('BEGIN')
       try {
-        await this.lockActiveAdmins(client)
+        await this.lockAdministratorChanges(client)
         const current = await readUser(client, id, true)
         if (!current) {
           await client.query('COMMIT')
@@ -183,7 +195,10 @@ export class PostgresUserManagementRepository implements UserManagementRepositor
           if (activeAdmins.rowCount === 1) throw new UserConflictError()
         }
         if (current.deactivatedAt === null) {
-          await client.query('UPDATE app_user SET deactivated_at = clock_timestamp() WHERE id = $1', [id])
+          await client.query(
+            'UPDATE app_user SET deactivated_at = clock_timestamp(), auth_version = auth_version + 1 WHERE id = $1',
+            [id],
+          )
         }
         await client.query(`DELETE FROM app_session WHERE session_data ->> 'userId' = $1`, [id])
         const updated = await readUser(client, id)
@@ -199,18 +214,32 @@ export class PostgresUserManagementRepository implements UserManagementRepositor
   }
 
   async reactivate(id: string) {
-    const result = await this.pool.query<UserRow>(
-      `UPDATE app_user SET deactivated_at = NULL
-       WHERE id = $1 AND deactivated_at IS NOT NULL
-       RETURNING id::text AS id, email, display_name AS "displayName", role,
-                 created_at AS "createdAt", updated_at AS "updatedAt", deactivated_at AS "deactivatedAt"`,
-      [id],
-    )
-    if (result.rows[0]) return mapUser(result.rows[0])
-    return this.findById(id)
+    const client = await this.pool.connect()
+    try {
+      await client.query('BEGIN')
+      try {
+        await this.lockAdministratorChanges(client)
+        const result = await client.query<UserRow>(
+          `UPDATE app_user SET deactivated_at = NULL
+           WHERE id = $1 AND deactivated_at IS NOT NULL
+           RETURNING id::text AS id, email, display_name AS "displayName", role,
+                     created_at AS "createdAt", updated_at AS "updatedAt", deactivated_at AS "deactivatedAt"`,
+          [id],
+        )
+        const user = result.rows[0] ?? await readUser(client, id)
+        await client.query('COMMIT')
+        return user ? mapUser(user) : null
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      }
+    } finally {
+      client.release()
+    }
   }
 
-  private async lockActiveAdmins(client: PoolClient) {
+  private async lockAdministratorChanges(client: PoolClient) {
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [administratorLockNamespace, activeAdministratorLockKey])
     await client.query(
       `SELECT id FROM app_user WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id FOR UPDATE`,
     )

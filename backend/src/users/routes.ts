@@ -132,6 +132,11 @@ function requireAdmin(options: UserRouteOptions) {
       await request.session.destroy()
       return reply.code(401).send({ error: 'Authentication required' })
     }
+    const authVersion = request.session.get('authVersion') ?? 0
+    if (user.authVersion !== authVersion) {
+      await request.session.destroy()
+      return reply.code(401).send({ error: 'Authentication required' })
+    }
     if (user.role !== 'admin') return reply.code(403).send({ error: 'Administrator access required' })
   }
 }

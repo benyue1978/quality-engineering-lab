@@ -20,6 +20,7 @@ export const appUser = pgTable("app_user", {
   passwordHash: text("password_hash").notNull(),
   role: text("role").notNull().default("user"),
   deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
+  authVersion: integer("auth_version").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [check("app_user_role_check", sql`${table.role} in ('user', 'admin')`)]);

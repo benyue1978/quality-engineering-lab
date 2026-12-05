@@ -150,6 +150,7 @@ export function registerSetupRoutes(app: FastifyInstance, options: SetupRouteOpt
 
     await request.session.regenerate()
     request.session.set('userId', user.id)
+    request.session.set('authVersion', user.authVersion)
     return reply.code(201).send({ user: publicUser(user) })
   })
 }

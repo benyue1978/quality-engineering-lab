@@ -37,6 +37,7 @@ export const externalChecks = [
   { id: 'setupApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/setup-api.spec.ts', entryPoint: 'creates exactly one first administrator across concurrent public requests' },
   { id: 'setupBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/setup-browser.spec.ts', entryPoint: 'creates the first administrator from the browser and closes setup' },
   { id: 'accountSetupDeploymentConfig', requirementId: 'ARCH-USER-001', job: 'quick', path: 'scripts/auth-deployment-config.test.mjs', entryPoint: 'runs only migrations in the one-shot Railway migration service' },
+  { id: 'cloudDevFirstAdminBootstrap', requirementId: 'ARCH-USER-001', job: 'quick', path: 'scripts/bootstrap-cloud-dev-admin.test.mjs', entryPoint: 'cloud-dev bootstrap creates a random administrator without printing credentials' },
   { id: 'composeAdminUsersApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users-api.spec.ts', entryPoint: 'enforces admin authorization and user lifecycle through the public API' },
   { id: 'composeAdminUsersBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users.spec.ts', entryPoint: 'manages user accounts from the same-origin admin UI' },
 ]

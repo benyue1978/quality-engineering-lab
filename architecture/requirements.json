@@ -185,11 +185,11 @@
       },
       "deployment": {
         "disposition": "partial",
-        "rationale": "Compose and static configuration checks verify empty account initialization, migration-only cloud deployment, and test-only setup credentials. A real cloud rollout is not part of local verification."
+        "rationale": "Compose and configuration checks verify empty initialization and migration-only startup. A local mock API verifies cloud-dev's conditional random-admin bootstrap and its cloud-dev-only guard; demo setup remains an operator action before public launch. A real cloud rollout is not part of local verification."
       },
       "runtime": {
         "disposition": "partial",
-        "rationale": "Security: scoped authorization, CSRF and origin checks, secret-free responses and reports, session revocation, and restricted runtime database rights are tested; hosted log retention is not inspected. Reliability: setup serialization, final-administrator safety, transaction rollback, and timestamp triggers are tested, but not every failure or concurrency schedule. Performance: no latency target is defined because first-admin setup is a one-time path; contention latency is not benchmarked. Observability: tested failures use generic responses and bounded error-type logs; deployed metrics and hosted log/trace behavior remain unverified."
+        "rationale": "Security: scoped authorization, CSRF and origin checks, secret-free responses and reports, session revocation including stale-session rejection after reactivation, and restricted runtime database rights are tested; hosted log retention is not inspected. Reliability: setup serialization, advisory-lock serialization of administrator-count changes, final-administrator safety, transaction rollback, and timestamp triggers are tested, but not every failure or concurrency schedule. Performance: no latency target is defined because first-admin setup is a one-time path; contention latency is not benchmarked. Observability: tested failures use generic responses and bounded error-type logs; deployed metrics and hosted log/trace behavior remain unverified."
       }
     },
     "formalIds": [],
@@ -203,6 +203,7 @@
       "setupApi",
       "setupBrowser",
       "accountSetupDeploymentConfig",
+      "cloudDevFirstAdminBootstrap",
       "composeAdminUsersApi",
       "composeAdminUsersBrowser"
     ]

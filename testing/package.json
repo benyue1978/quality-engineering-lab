@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:system": "playwright test --grep-invert @unavailable",
+    "test:system": "playwright test --grep-invert '@unavailable|@first-run|@admin-stateful'",
     "test:smoke": "playwright test --grep @smoke",
     "test:unavailable": "playwright test --grep @unavailable",
     "typecheck": "tsc",

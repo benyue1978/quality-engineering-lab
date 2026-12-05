@@ -83,10 +83,22 @@ test('runs only migrations in the one-shot Railway migration service', () => {
   assert.equal(startCommand, 'node /app/database/src/migrate.ts')
 })
 
-test('excludes account provisioning and credentials from the CI workflow', () => {
+test('excludes environment-backed account provisioning and credentials from the CI workflow', () => {
   const references = workflowSource
     .match(/(?:DEMO_USER_|ADMIN_BOOTSTRAP_|SETUP_API_ADMIN_|FIRST_ADMIN_)\w*|provision-demo-users|provision:users|bootstrap:admin|bootstrap-admin\.ts/g)
   assert.deepEqual([...new Set(references)], [])
+})
+
+test('bootstraps only cloud-dev immediately after its backend deployment', () => {
+  const steps = deploymentSteps()
+  const matchingSteps = steps.filter((step) => step.name === 'Initialize cloud-dev test administrator when needed')
+  assert.equal(matchingSteps.length, 1)
+  const [step] = matchingSteps
+  assert.equal(step.if, "env.DEPLOYMENT_ENVIRONMENT == 'cloud-dev'")
+  assert.equal(step.run, 'node scripts/bootstrap-cloud-dev-admin.mjs')
+  assert.deepEqual(step.env, { API_URL: '${{ env.RAILWAY_API_ORIGIN }}' })
+  assert.ok(steps.indexOf(step) > steps.findIndex((item) => item.name === 'Deploy Railway migration service and backend'))
+  assert.ok(steps.indexOf(step) < steps.findIndex((item) => item.name === 'Deploy Vercel frontend'))
 })
 
 test('requires each cloud deployment step to use the default success condition and propagate failures', () => {

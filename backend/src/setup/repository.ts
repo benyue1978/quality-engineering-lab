@@ -58,7 +58,7 @@ export class PostgresSetupRepository implements SetupRepository {
           `INSERT INTO app_user (email, display_name, password_hash, role)
            VALUES ($1, $2, $3, 'admin')
            RETURNING id::text AS id, email, display_name AS "displayName", role,
-                     password_hash AS "passwordHash"`,
+                     password_hash AS "passwordHash", auth_version AS "authVersion"`,
           [input.email, input.displayName, input.passwordHash],
         )
         created = result.rows[0]

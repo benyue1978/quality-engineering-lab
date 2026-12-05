@@ -53,7 +53,7 @@ function expectPublicUser(user: Record<string, unknown> | undefined) {
   expect(user?.deactivatedAt === null || typeof user?.deactivatedAt === 'string').toBe(true);
 }
 
-test('enforces admin authorization and user lifecycle through the public API', { tag: '@credential-sensitive' }, async ({ request, playwright, baseURL }) => {
+test('enforces admin authorization and user lifecycle through the public API', { tag: ['@credential-sensitive', '@admin-stateful'] }, async ({ request, playwright, baseURL }) => {
   if (!baseURL) throw new Error('A base URL is required for user-management system tests');
 
   const anonymousId = randomUUID();

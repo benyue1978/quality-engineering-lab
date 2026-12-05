@@ -87,7 +87,7 @@ describe('first-run setup routes', () => {
       },
       async createFirstAdministrator(input: Pick<AuthUser, 'email' | 'displayName' | 'passwordHash'>) {
         if (records.some((user) => user.role === 'admin' || user.email === input.email)) return null
-        const user: StoredUser = { ...input, id: randomUUID(), role: 'admin', deactivatedAt: null }
+        const user: StoredUser = { ...input, id: randomUUID(), role: 'admin', deactivatedAt: null, authVersion: 0 }
         records.push(user)
         return user
       },
@@ -114,7 +114,7 @@ describe('first-run setup routes', () => {
   function existingUser(role: AuthUser['role'], deactivatedAt: Date | null = null): StoredUser {
     return {
       id: randomUUID(), email: 'existing-user@example.test', displayName: 'Existing User',
-      role, passwordHash: 'unused-fixture-hash', deactivatedAt,
+      role, passwordHash: 'unused-fixture-hash', deactivatedAt, authVersion: 0,
     }
   }
 

@@ -29,6 +29,13 @@
       "when": 1796452066815,
       "tag": "0003_administrative_user_management",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796473089312,
+      "tag": "0004_auth_version",
+      "breakpoints": true
     }
   ]
 }

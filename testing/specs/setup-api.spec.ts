@@ -4,7 +4,7 @@ import { getCsrfToken, readJson, requestWithSafeErrors, requiredCredential, test
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-test('creates exactly one first administrator across concurrent public requests', { tag: '@credential-sensitive' }, async ({ request, playwright, baseURL }) => {
+test('creates exactly one first administrator across concurrent public requests', { tag: ['@credential-sensitive', '@first-run'] }, async ({ request, playwright, baseURL }) => {
   if (!baseURL) throw new Error('A base URL is required for the first-administrator API test.');
   const email = requiredCredential('SETUP_API_ADMIN_EMAIL');
   const password = requiredCredential('SETUP_API_ADMIN_PASSWORD');

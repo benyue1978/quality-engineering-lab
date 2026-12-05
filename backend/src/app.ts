@@ -40,11 +40,13 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
       return reply.code(500).send({ error: 'Internal Server Error' })
     }
     if (statusCode === 429) {
-      const message = request.url.startsWith('/api/setup/')
-        ? 'Too many setup attempts. Try again later.'
-        : request.url.startsWith('/api/admin/users')
-          ? 'Too many user-management requests. Try again later.'
-          : 'Too many login attempts. Try again later.'
+      const message = request.url.startsWith('/api/auth/csrf')
+        ? 'Too many authentication requests. Try again later.'
+        : request.url.startsWith('/api/setup/')
+          ? 'Too many setup attempts. Try again later.'
+          : request.url.startsWith('/api/admin/users')
+            ? 'Too many user-management requests. Try again later.'
+            : 'Too many login attempts. Try again later.'
       return reply.code(429).send({ error: message })
     }
     const message = statusCode === 400 ? 'Bad Request' : statusCode === 404 ? 'Not Found' : 'Request rejected'
