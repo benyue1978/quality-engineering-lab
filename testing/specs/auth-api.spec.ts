@@ -1,96 +1,95 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect } from '@playwright/test';
+
+import { getCsrfToken, readJson, requestWithSafeErrors, test } from '../fixtures/auth.js';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-function requiredCredential(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required for authentication system tests`);
-  return value;
-}
-
-async function getCsrfToken(request: APIRequestContext) {
-  const response = await request.get('/api/auth/csrf');
-
-  expect(response.status()).toBe(200);
-  expect(response.headers()['cache-control']).toBe('no-store');
-  const body = await response.json() as { token?: string };
-  expect(body.token).toBeTruthy();
-  return body.token as string;
-}
-
-test('exercises the public auth API with login, current user, refresh, and logout', async ({ request, playwright }, testInfo) => {
-  const anonymous = await request.get('/api/auth/me');
+test('exercises the public auth API with login, current user, refresh, and logout', { tag: '@credential-sensitive' }, async ({ request, playwright, baseURL, regularCredentials }) => {
+  const anonymous = await requestWithSafeErrors(request, '/api/auth/me');
 
   expect(anonymous.status()).toBe(401);
-  expect(anonymous.headers()['cache-control']).toBe('no-store');
+  expect(anonymous.headers()['cache-control'] === 'no-store').toBe(true);
 
-  const email = requiredCredential('DEMO_USER_ONE_EMAIL');
-  const password = requiredCredential('DEMO_USER_ONE_PASSWORD');
+  const { email, password } = regularCredentials;
   const preAuthToken = await getCsrfToken(request);
 
-  const missingCsrf = await request.post('/api/auth/login', {
+  const missingCsrf = await requestWithSafeErrors(request, '/api/auth/login', {
+    method: 'POST',
     data: { email, password },
   });
   expect(missingCsrf.status()).toBe(403);
 
-  const unknownUser = await request.post('/api/auth/login', {
+  const unknownUser = await requestWithSafeErrors(request, '/api/auth/login', {
+    method: 'POST',
     headers: { 'X-CSRF-Token': preAuthToken },
     data: { email: 'unknown-auth-user@example.test', password },
   });
-  const wrongPassword = await request.post('/api/auth/login', {
+  const wrongPassword = await requestWithSafeErrors(request, '/api/auth/login', {
+    method: 'POST',
     headers: { 'X-CSRF-Token': preAuthToken },
     data: { email, password: `${password}-invalid` },
   });
 
   expect(unknownUser.status()).toBe(401);
   expect(wrongPassword.status()).toBe(401);
-  expect(await unknownUser.json()).toEqual(await wrongPassword.json());
+  for (const rejected of [unknownUser, wrongPassword]) {
+    const body = await readJson(rejected);
+    expect(
+      Object.keys(body ?? {}).length === 1 && body?.error === 'Invalid email or password',
+      'both failures return only the generic credential error',
+    ).toBe(true);
+  }
 
-  const login = await request.post('/api/auth/login', {
+  const login = await requestWithSafeErrors(request, '/api/auth/login', {
+    method: 'POST',
     headers: { 'X-CSRF-Token': preAuthToken },
     data: { email, password },
   });
 
   expect(login.status()).toBe(200);
-  expect(login.headers()['cache-control']).toBe('no-store');
-  const loginBody = await login.json();
+  expect(login.headers()['cache-control'] === 'no-store').toBe(true);
+  const loginBody = await readJson(login);
   expect(typeof loginBody.user?.email === 'string' && loginBody.user.email === email).toBe(true);
-  expect(loginBody.user.id).toEqual(expect.any(String));
+  expect(typeof loginBody.user?.id === 'string' && loginBody.user.role === 'user').toBe(true);
 
-  const currentUser = await request.get('/api/auth/me');
+  const currentUser = await requestWithSafeErrors(request, '/api/auth/me');
   expect(currentUser.status()).toBe(200);
-  const currentUserBody = await currentUser.json();
+  const currentUserBody = await readJson(currentUser);
   expect(currentUserBody.user?.id === loginBody.user.id && currentUserBody.user?.email === email).toBe(true);
 
   const freshRequest = await playwright.request.newContext({
-    baseURL: testInfo.project.use.baseURL as string,
+    baseURL,
     storageState: await request.storageState(),
   });
   try {
-    const restoredUser = await freshRequest.get('/api/auth/me');
+    const restoredUser = await requestWithSafeErrors(freshRequest, '/api/auth/me');
     expect(restoredUser.status()).toBe(200);
-    const restoredBody = await restoredUser.json();
+    const restoredBody = await readJson(restoredUser);
     expect(restoredBody.user?.id === loginBody.user.id && restoredBody.user?.email === email).toBe(true);
   } finally {
     await freshRequest.dispose();
   }
 
   const postLoginToken = await getCsrfToken(request);
-  const missingLogoutCsrf = await request.post('/api/auth/logout');
+  const missingLogoutCsrf = await requestWithSafeErrors(request, '/api/auth/logout', {
+    method: 'POST',
+  });
   expect(missingLogoutCsrf.status()).toBe(403);
 
-  const logout = await request.post('/api/auth/logout', {
+  const logout = await requestWithSafeErrors(request, '/api/auth/logout', {
+    method: 'POST',
     headers: { 'X-CSRF-Token': postLoginToken },
   });
   expect(logout.status()).toBe(204);
 
-  const afterLogout = await request.get('/api/auth/me');
+  const afterLogout = await requestWithSafeErrors(request, '/api/auth/me');
   expect(afterLogout.status()).toBe(401);
 
   const throttleToken = await getCsrfToken(request);
   let wasThrottled = false;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const response = await request.post('/api/auth/login', {
+    const response = await requestWithSafeErrors(request, '/api/auth/login', {
+      method: 'POST',
       headers: { 'X-CSRF-Token': throttleToken },
       data: { email, password: `${password}-invalid` },
     });

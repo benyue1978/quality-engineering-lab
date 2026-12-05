@@ -141,13 +141,9 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-          DEMO_USER_ONE_EMAIL: ${{ vars.DEMO_USER_ONE_EMAIL }}
-          DEMO_USER_TWO_EMAIL: ${{ vars.DEMO_USER_TWO_EMAIL }}
-          DEMO_USER_ONE_PASSWORD: ${{ secrets.DEMO_USER_ONE_PASSWORD }}
-          DEMO_USER_TWO_PASSWORD: ${{ secrets.DEMO_USER_TWO_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET SESSION_SECRET DEMO_USER_ONE_EMAIL DEMO_USER_ONE_PASSWORD DEMO_USER_TWO_EMAIL DEMO_USER_TWO_PASSWORD RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_MIGRATION_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
+          for name in RAILWAY_TOKEN VERCEL_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET SESSION_SECRET RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT_ID RAILWAY_SERVICE_ID RAILWAY_MIGRATION_SERVICE_ID RAILWAY_API_ORIGIN VERCEL_PROJECT_ID VERCEL_SCOPE; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing $name in the $DEPLOYMENT_ENVIRONMENT GitHub environment"
               exit 1
@@ -198,10 +194,6 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
-          DEMO_USER_ONE_EMAIL: ${{ vars.DEMO_USER_ONE_EMAIL }}
-          DEMO_USER_TWO_EMAIL: ${{ vars.DEMO_USER_TWO_EMAIL }}
-          DEMO_USER_ONE_PASSWORD: ${{ secrets.DEMO_USER_ONE_PASSWORD }}
-          DEMO_USER_TWO_PASSWORD: ${{ secrets.DEMO_USER_TWO_PASSWORD }}
         run: |
           set -euo pipefail
           set_railway_variable() {
@@ -218,9 +210,6 @@ jobs:
             fi
             echo "- Railway variable synced: $name" >> "$GITHUB_STEP_SUMMARY"
           }
-          for name in DEMO_USER_ONE_EMAIL DEMO_USER_ONE_PASSWORD DEMO_USER_TWO_EMAIL DEMO_USER_TWO_PASSWORD; do
-            set_railway_variable "$name" "${!name}" "$RAILWAY_MIGRATION_SERVICE_ID"
-          done
           set_railway_variable SESSION_SECRET "$SESSION_SECRET" "$RAILWAY_SERVICE_ID"
           set_railway_variable TRUST_PROXY true "$RAILWAY_SERVICE_ID"
 

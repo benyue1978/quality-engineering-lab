@@ -15,7 +15,7 @@
     "test": "pnpm --filter @lab/frontend --filter @lab/backend test",
     "test:report": "pnpm --filter @lab/frontend --filter @lab/backend test:report",
     "test:deployment-config": "node --test scripts/*.test.mjs",
-    "test:db": "pnpm --filter @lab/database test:integration",
+    "test:db": "pnpm --filter @lab/database test:integration && pnpm --filter @lab/backend test:integration",
     "test:system": "pnpm --filter @lab/testing test:system",
     "test:smoke": "pnpm --filter @lab/testing test:smoke",
     "test:docker": "bash scripts/test-compose.sh --with-unit",

@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, Session as FastifySession } from 'fastify'
 import { dummyPasswordHash, verifyPassword } from './passwords.ts'
 import type { AuthUser, AuthUserRepository } from './repository.ts'
+import type { SetupRepository } from '../setup/repository.ts'
+import type { UserManagementRepository } from '../users/repository.ts'
 
 export interface SessionStore {
   set(sessionStoreId: string, session: FastifySession, callback: (error?: Error) => void): void
@@ -13,6 +15,8 @@ export interface AuthOptions {
   sessionSecret: string
   sessionStore: SessionStore
   users: AuthUserRepository
+  setup?: SetupRepository
+  userManagement?: UserManagementRepository
 }
 
 interface LoginBody {
@@ -38,7 +42,7 @@ const loginBodySchema = {
 } as const
 
 function publicUser(user: AuthUser) {
-  return { id: user.id, email: user.email }
+  return { id: user.id, email: user.email, displayName: user.displayName, role: user.role }
 }
 
 function normalizedEmail(email: string) {
@@ -57,14 +61,15 @@ function rejectCrossSite(request: FastifyRequest, reply: FastifyReply, done: (er
 
 export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
   app.addHook('onRequest', (request, reply, done) => {
-    if (request.url.startsWith('/api/auth/')) reply.header('Cache-Control', 'no-store')
+    if (request.url.startsWith('/api/auth/') || request.url.startsWith('/api/setup/')) {
+      reply.header('Cache-Control', 'no-store')
+    }
     done()
   })
 
   const csrfProtection = (request: FastifyRequest, reply: FastifyReply, done: (error?: Error) => void) => {
     app.csrfProtection(request, reply, done)
   }
-  const stateChangingHooks = [rejectCrossSite, csrfProtection]
 
   app.get('/api/auth/csrf', {
     schema: {
@@ -81,7 +86,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
   }, async (_request, reply) => ({ token: reply.generateCsrf() }))
 
   app.post<{ Body: LoginBody }>('/api/auth/login', {
-    onRequest: stateChangingHooks,
+    onRequest: [rejectCrossSite, csrfProtection],
     config: {
       rateLimit: {
         max: 5,
@@ -103,9 +108,14 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
           properties: {
             user: {
               type: 'object',
-              required: ['id', 'email'],
+              required: ['id', 'email', 'displayName', 'role'],
               additionalProperties: false,
-              properties: { id: { type: 'string' }, email: { type: 'string' } },
+              properties: {
+                id: { type: 'string' },
+                email: { type: 'string' },
+                displayName: { type: 'string' },
+                role: { type: 'string', enum: ['user', 'admin'] },
+              },
             },
           },
         },
@@ -130,7 +140,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
   })
 
   app.post('/api/auth/logout', {
-    onRequest: stateChangingHooks,
+    onRequest: [rejectCrossSite, csrfProtection],
     schema: {
       description: 'Destroy the current server-side session.',
       response: { 204: { description: 'Session destroyed.' }, 403: authErrorSchema },
@@ -151,9 +161,14 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
           properties: {
             user: {
               type: 'object',
-              required: ['id', 'email'],
+              required: ['id', 'email', 'displayName', 'role'],
               additionalProperties: false,
-              properties: { id: { type: 'string' }, email: { type: 'string' } },
+              properties: {
+                id: { type: 'string' },
+                email: { type: 'string' },
+                displayName: { type: 'string' },
+                role: { type: 'string', enum: ['user', 'admin'] },
+              },
             },
           },
         },

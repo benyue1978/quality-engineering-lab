@@ -5,7 +5,14 @@ import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.ts'
 
-type User = { id: string; email: string; passwordHash: string }
+type User = {
+  id: string
+  email: string
+  displayName: string
+  role: 'user' | 'admin'
+  passwordHash: string
+  deactivatedAt: Date | null
+}
 type SessionValue = Record<string, unknown>
 type StoreCallback = (error?: Error) => void
 type GetCallback = (error: Error | null, session?: SessionValue | null) => void
@@ -20,6 +27,7 @@ function missingSessionError() {
 
 class TestSessionStore {
   readonly values = new Map<string, SessionValue>()
+  readonly destroyed: string[] = []
   failGet = false
 
   set(sessionStoreId: string, session: SessionValue, callback: StoreCallback) {
@@ -48,6 +56,7 @@ class TestSessionStore {
   }
 
   destroy(sessionStoreId: string, callback: StoreCallback) {
+    this.destroyed.push(sessionStoreId)
     this.values.delete(sessionStoreId)
     callback()
   }
@@ -71,12 +80,15 @@ describe('authentication routes', () => {
     user = {
       id: randomUUID(),
       email: 'crm-user@example.test',
+      displayName: 'CRM User',
+      role: 'user',
       passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+      deactivatedAt: null,
     }
     sessionStore = new TestSessionStore()
     const users = {
-      async findByEmail(email: string) { return email === user.email ? user : null },
-      async findById(id: string) { return id === user.id ? user : null },
+      async findByEmail(email: string) { return email === user.email && !user.deactivatedAt ? user : null },
+      async findById(id: string) { return id === user.id && !user.deactivatedAt ? user : null },
     }
     app = buildApp({
       hasHealthMarker: async () => true,
@@ -120,7 +132,7 @@ describe('authentication routes', () => {
     const authenticatedCookie = cookieValue(response)
     expect(authenticatedCookie).not.toBe(beforeLogin.cookie)
     const body = response.json()
-    expect(body).toEqual({ user: { id: user.id, email: user.email } })
+    expect(body).toEqual({ user: { id: user.id, email: user.email, displayName: user.displayName, role: user.role } })
 
     const current = await app!.inject({ url: '/api/auth/me', headers: { cookie: authenticatedCookie } })
     expect(current.statusCode).toBe(200)
@@ -210,6 +222,13 @@ describe('authentication routes', () => {
     const limited = await login(preAuth.cookie, preAuth.token, user.email, `${password}-wrong`)
     expect(limited.statusCode).toBe(429)
     expect(limited.headers['cache-control']).toBe('no-store')
+
+    const logout = await app!.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { cookie: preAuth.cookie, 'x-csrf-token': preAuth.token, 'sec-fetch-site': 'same-origin' },
+    })
+    expect(logout.statusCode).toBe(204)
   })
 
   it('fails closed when PostgreSQL session reads fail and leaves health public', async () => {
@@ -228,6 +247,22 @@ describe('authentication routes', () => {
     const health = await app!.inject('/api/health')
     expect(health.statusCode).toBe(200)
     expect(health.json()).toEqual({ status: 'healthy' })
+  })
+
+  it('rejects deactivated users at login and destroys their existing session', async () => {
+    const preAuth = await csrf()
+    const loginResponse = await login(preAuth.cookie, preAuth.token)
+    expect(loginResponse.statusCode).toBe(200)
+    const cookie = cookieValue(loginResponse)
+    const destructionCount = sessionStore.destroyed.length
+
+    user.deactivatedAt = new Date()
+    const rejectedLoginCsrf = await csrf()
+    expect((await login(rejectedLoginCsrf.cookie, rejectedLoginCsrf.token)).statusCode).toBe(401)
+
+    const current = await app!.inject({ url: '/api/auth/me', headers: { cookie } })
+    expect(current.statusCode).toBe(401)
+    expect(sessionStore.destroyed).toHaveLength(destructionCount + 1)
   })
 
   it('publishes the authentication routes in OpenAPI', async () => {

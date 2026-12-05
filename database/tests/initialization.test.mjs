@@ -18,7 +18,7 @@ test("malformed connection credentials stay out of migration diagnostics", async
   });
 });
 
-test("readable health marker survives concurrent migrations and repeat initialization", { timeout: 30_000 }, async () => {
+test("concurrent migrations and repeat initialization keep the health marker readable and users empty", { timeout: 30_000 }, async () => {
   const adminUrl = process.env.TEST_DATABASE_URL;
   assert.ok(adminUrl, "TEST_DATABASE_URL must point to disposable PostgreSQL with CREATE DATABASE permission");
 
@@ -68,6 +68,7 @@ test("readable health marker survives concurrent migrations and repeat initializ
 
       const queryMarkers = async () => (await target.query("SELECT id FROM health_check")).rows;
       assert.deepEqual(await queryMarkers(), [{ id: 1 }]);
+      assert.deepEqual((await target.query("SELECT id FROM app_user")).rows, []);
 
       await runtime.connect();
       assert.deepEqual((await runtime.query("SELECT id FROM health_check")).rows, [{ id: 1 }]);
@@ -89,6 +90,7 @@ test("readable health marker survives concurrent migrations and repeat initializ
         await runDatabaseCommand("src/migrate.ts");
         await runDatabaseCommand("src/seed-reference.ts");
         assert.deepEqual(await queryMarkers(), [{ id: 1 }]);
+        assert.deepEqual((await target.query("SELECT id FROM app_user")).rows, []);
       }
     } finally {
       await runtime.end();

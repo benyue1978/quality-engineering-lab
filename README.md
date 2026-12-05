@@ -1,6 +1,6 @@
 # Quality Engineering Lab
 
-A full-stack quality engineering reference project for React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline. The current application includes a minimal email/password sign-in flow and a public health page.
+A full-stack quality engineering reference project for React and Vite, Fastify, PostgreSQL, and the test and delivery pipeline. The current application includes email/password sign-in, administrator user management, and a public health page.
 
 ## Prerequisites
 
@@ -27,12 +27,17 @@ pnpm run up
 pnpm run down
 ```
 
-While the stack runs, open the sign-in page at `http://127.0.0.1:8080/` or the public [Compose health page](http://127.0.0.1:8080/health). Compose waits for database initialization and API readiness before starting the frontend. The default persistent PostgreSQL volume survives `pnpm run down`. Startup generates an in-memory session secret when `SESSION_SECRET` is not supplied. Local application users are provisioned explicitly after initialization; startup does not create accounts.
+While the stack runs, open `http://127.0.0.1:8080/`. A fresh database has no application accounts, so the first visit opens `/setup` to create the initial administrator. This flow needs no account-related environment variables. Restrict access to the application while completing first-run setup; after an administrator row exists, setup closes. Startup and migrations never create accounts. The default persistent PostgreSQL volume survives `pnpm run down`, and startup generates an in-memory session secret when `SESSION_SECRET` is not supplied.
 
-To provision two local accounts, set the four `DEMO_USER_*` values in your shell and run the database command with the migration identity. For the Compose database, run:
+Existing application users are preserved by the migration as ordinary users. After creating the first administrator, sign in and promote any legacy users who need administrative access. If the database already has an administrator, sign in normally and setup remains closed.
+
+For local automation or disposable tests, you can still explicitly provision two demo accounts. Export the four `DEMO_USER_*` values only for that command and use the migration identity. This command is not part of startup, migrations, or cloud deployment. For the Compose database, run:
 
 ```sh
-docker compose run --rm db-init pnpm --filter @lab/database provision:users
+docker compose run --rm \
+  -e DEMO_USER_ONE_EMAIL -e DEMO_USER_ONE_PASSWORD \
+  -e DEMO_USER_TWO_EMAIL -e DEMO_USER_TWO_PASSWORD \
+  db-init pnpm --filter @lab/database provision:users
 ```
 
 The provisioning command validates both users before connecting, normalizes email addresses, preserves user IDs on rerun, and never prints passwords. For direct host execution, set `DATABASE_URL` to the local `lab_migrator` URL and run `pnpm db:provision:users`.
@@ -44,13 +49,13 @@ The provisioning command validates both users before connecting, normalizes emai
 | `FRONTEND_PORT` | `8080`, Compose frontend port |
 | `DATABASE_URL` | Explicit PostgreSQL URL for database commands and direct backend startup. `pnpm dev` defaults to the local Compose database. |
 | `SESSION_SECRET` | Optional for `pnpm dev` and `pnpm run up`; a random secret is generated when absent. Backend startup requires at least 32 characters. |
-| `DEMO_USER_ONE_EMAIL`, `DEMO_USER_TWO_EMAIL` | Required when explicitly provisioning two users. |
-| `DEMO_USER_ONE_PASSWORD`, `DEMO_USER_TWO_PASSWORD` | Required secrets when explicitly provisioning two users; each must be 12–1024 characters and the passwords must differ. |
+| `DEMO_USER_ONE_EMAIL`, `DEMO_USER_TWO_EMAIL` | Optional values used only by the explicit local demo-user provisioning command. |
+| `DEMO_USER_ONE_PASSWORD`, `DEMO_USER_TWO_PASSWORD` | Optional secrets used only by that command; each must be 12–1024 characters and the passwords must differ. |
 | `BASE_URL` | Live frontend URL for Playwright. Defaults to the Vite server. |
 | `API_URL` | API origin for Playwright or the Vite proxy. Defaults to the local Fastify origin. |
 | `TEST_DATABASE_URL` | Administrative URL for the disposable PostgreSQL database used by database integration tests. |
 
-The Compose database credentials are intended for local use. For deployment, each environment needs its own database and platform-managed credentials. Run schema changes through `pnpm db:migrate` with the intended database URL. `pnpm db:seed:reference` applies the local reference marker idempotently. `scripts/test-compose.sh` generates separate disposable session and account credentials for each test run; it does not use the local demo accounts.
+The Compose database credentials are intended for local use. For deployment, each environment needs its own database and platform-managed credentials. Run schema changes through `pnpm db:migrate` with the intended database URL. `pnpm db:seed:reference` applies the local reference marker idempotently. `scripts/test-compose.sh` generates separate disposable session and setup-test credentials for each test run; it does not use the local demo accounts.
 
 ## Run tests
 

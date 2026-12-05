@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "dev": "node --watch src/server.ts",
     "test": "vitest run",
+    "test:integration": "pnpm --filter @lab/database build && vitest run tests/users.postgres.integration.test.ts tests/setup.postgres.integration.test.ts",
     "test:report": "vitest run --reporter=default --reporter=junit --outputFile.junit=../artifacts/unit/backend/junit.xml --coverage"
   },
   "dependencies": {

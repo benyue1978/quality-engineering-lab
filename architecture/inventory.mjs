@@ -2,7 +2,8 @@ export const requirementIds = [
   'ARCH-DEP-001',
   'ARCH-DEP-002',
   'ARCH-BUILD-001',
-  'ARCH-ROUTE-001'
+  'ARCH-ROUTE-001',
+  'ARCH-USER-001'
 ]
 
 export const formalRequirements = {
@@ -28,4 +29,14 @@ export const externalChecks = [
   { id: 'cloudApiHealth', requirementId: 'ARCH-ROUTE-001', job: 'deploy', path: 'testing/specs/health.spec.ts', entryPoint: 'direct API reports database readiness' },
   { id: 'composeAuthApi', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth-api.spec.ts', entryPoint: 'exercises the public auth API with login, current user, refresh, and logout' },
   { id: 'composeBrowserAuth', requirementId: 'ARCH-ROUTE-001', job: 'compose', path: 'testing/specs/auth.spec.ts', entryPoint: 'signs in through the same-origin API and restores the session after reload' },
+  { id: 'databaseUserManagement', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/user-management.test.mjs', entryPoint: 'app records have database-owned timestamps and runtime user writes exclude deletion' },
+  { id: 'backendUserTransactions', requirementId: 'ARCH-USER-001', job: 'compose', path: 'backend/tests/users.postgres.integration.test.ts', entryPoint: 'PostgreSQL user management transactions' },
+  { id: 'databaseLegacyAccountMigration', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/authentication.test.mjs', entryPoint: 'administrative user migration preserves legacy users as ordinary users' },
+  { id: 'emptyDatabaseInitialization', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/initialization.test.mjs', entryPoint: 'concurrent migrations and repeat initialization keep the health marker readable and users empty' },
+  { id: 'databaseFirstRunSetup', requirementId: 'ARCH-USER-001', job: 'compose', path: 'backend/tests/setup.postgres.integration.test.ts', entryPoint: 'creates one administrator for two concurrent setup requests and preserves the legacy user' },
+  { id: 'setupApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/setup-api.spec.ts', entryPoint: 'creates exactly one first administrator across concurrent public requests' },
+  { id: 'setupBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/setup-browser.spec.ts', entryPoint: 'creates the first administrator from the browser and closes setup' },
+  { id: 'accountSetupDeploymentConfig', requirementId: 'ARCH-USER-001', job: 'quick', path: 'scripts/auth-deployment-config.test.mjs', entryPoint: 'runs only migrations in the one-shot Railway migration service' },
+  { id: 'composeAdminUsersApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users-api.spec.ts', entryPoint: 'enforces admin authorization and user lifecycle through the public API' },
+  { id: 'composeAdminUsersBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users.spec.ts', entryPoint: 'manages user accounts from the same-origin admin UI' },
 ]

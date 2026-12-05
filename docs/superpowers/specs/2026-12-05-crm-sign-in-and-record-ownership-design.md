@@ -14,6 +14,10 @@ Add email-and-password sign-in for pre-provisioned users before CRM record creat
 
 Self-service registration, Google sign-in, password reset, user-management CRUD, and CRM CRUD are out of scope. Administrative user management is tracked separately in #18 and is not a prerequisite for #6.
 
+**Decision update:** Issue #18 supersedes this design's initial read-only application-user grant. The runtime database identity now receives `SELECT`, `INSERT`, and `UPDATE` on `app_user`, with no `DELETE`, so authorized backend routes can manage accounts. See the [administrative user-management design](2026-12-05-administrative-user-management-design.md) for role checks, session revocation, first-run setup, and timestamps.
+
+**Provisioning direction superseded by Issue #18:** The demo-account and migration-time provisioning described below are historical decisions. Fresh databases now start with no application users, the first administrator is created through the `/setup` UI, and legacy accounts remain ordinary users until promoted. Startup, migrations, and cloud deployment do not create accounts. See the [first-run admin setup design](2026-12-05-administrative-user-management-design.md) and [Issue #18 continuation plan](../plans/2026-12-05-first-run-admin-setup.md) for the current behavior.
+
 ## Authentication and session design
 
 ### User records and credentials
