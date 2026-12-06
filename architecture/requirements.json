@@ -191,7 +191,7 @@
       },
       "runtime": {
         "disposition": "partial",
-        "rationale": "Security: scoped authorization, CSRF and origin checks, secret-free responses and reports, session revocation including stale-session rejection after reactivation, and restricted runtime database rights are tested; hosted log retention is not inspected. Reliability: setup serialization, advisory-lock serialization of administrator-count changes, final-administrator safety, transaction rollback, and timestamp triggers are tested, but not every failure or concurrency schedule. Performance: no latency target is defined because first-admin setup is a one-time path; contention latency is not benchmarked. Observability: tested failures use generic responses and bounded error-type logs; deployed metrics and hosted log/trace behavior remain unverified."
+        "rationale": "Security: scoped authorization, CSRF and origin checks, secret-free responses and reports, session revocation including stale-session rejection after reactivation, restricted runtime database rights, and encrypted CRM pagination cursors are tested; hosted log retention is not inspected. Reliability: setup serialization, advisory-lock serialization of administrator-count changes, final-administrator safety, transaction rollback, and timestamp triggers are tested, but not every failure or concurrency schedule. Performance: no latency target is defined because first-admin setup is a one-time path; contention latency is not benchmarked. Observability: generic not-found responses, bounded error-type logs, and query-free Nginx access logs that preserve the original path are tested; deployed metrics and hosted log/trace behavior remain unverified."
       }
     },
     "formalIds": [],
@@ -208,7 +208,9 @@
       "composeAdminUsersApi",
       "composeAdminUsersBrowser",
       "databaseCrmOwnership",
-      "composeCompanyOwnershipApi"
+      "composeCompanyOwnershipApi",
+      "backendPaginationCursorPrivacy",
+      "composePaginationLogging"
     ]
   }
 ]

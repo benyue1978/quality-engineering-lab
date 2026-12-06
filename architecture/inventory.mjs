@@ -43,4 +43,6 @@ export const externalChecks = [
   { id: 'composeAdminUsersBrowser', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/admin-users.spec.ts', entryPoint: 'manages user accounts from the same-origin admin UI' },
   { id: 'databaseCrmOwnership', requirementId: 'ARCH-USER-001', job: 'compose', path: 'database/tests/crm-records.test.mjs', entryPoint: 'company and contact rows enforce parent ownership and database constraints' },
   { id: 'composeCompanyOwnershipApi', requirementId: 'ARCH-USER-001', job: 'compose', path: 'testing/specs/companies-api.spec.ts', entryPoint: 'creates, reads, and isolates companies and contacts through the public API' },
+  { id: 'backendPaginationCursorPrivacy', requirementId: 'ARCH-USER-001', job: 'quick', path: 'backend/tests/pagination.test.ts', entryPoint: 'hides boundary names and record IDs while retaining stable pagination data' },
+  { id: 'composePaginationLogging', requirementId: 'ARCH-USER-001', job: 'compose', path: 'scripts/test-compose.sh', entryPoint: 'compose logs --no-color frontend backend' },
 ]

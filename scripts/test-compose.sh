@@ -13,6 +13,7 @@ export FIRST_ADMIN_EMAIL="first-admin-$project@example.test"
 export FIRST_ADMIN_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
 mkdir -p artifacts/compose artifacts/playwright
 report_dir="$(mktemp -d artifacts/playwright/compose-XXXXXXXX)"
+pagination_log_fixture="$report_dir/pagination-log-fixture.json"
 
 compose_for() {
   local project_name="$1"
@@ -103,6 +104,7 @@ NODE
   compose down --volumes --remove-orphans
   setup_api_compose down --volumes --remove-orphans
   docker compose --project-name "$failure_project" down --volumes --remove-orphans
+  rm -f "$pagination_log_fixture"
   exit "$exit_status"
 }
 
@@ -131,6 +133,13 @@ compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/setup-browser" \
   -e TEST_ARTIFACTS_DIR="../$report_dir/setup-browser" \
   test-runner pnpm --filter @lab/testing exec playwright test specs/setup-browser.spec.ts
 compose run --rm --no-deps test-runner pnpm test:db
+
+# Capture real cursor values and exercise the public pagination routes through Nginx.
+compose restart backend
+compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/pagination-log-safety" \
+  -e TEST_ARTIFACTS_DIR="../$report_dir/pagination-log-safety" \
+  -e PAGINATION_LOG_FIXTURE="../$pagination_log_fixture" \
+  test-runner pnpm --filter @lab/testing exec playwright test specs/pagination-log-safety.spec.ts
 
 system_status=0
 compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
@@ -195,7 +204,7 @@ if [[ "$system_status" -eq 0 ]]; then
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/outage" -e TEST_ARTIFACTS_DIR="../$report_dir/outage" \
     test-runner pnpm --filter @lab/testing test:unavailable || system_status=$?
 fi
-for suite in setup-api setup-browser system admin-api admin-browser auth-browser auth-api companies-api companies-browser outage; do
+for suite in setup-api setup-browser pagination-log-safety system admin-api admin-browser auth-browser auth-api companies-api companies-browser outage; do
   if [[ -d "$report_dir/$suite/allure-results" ]]; then
     compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/$suite" test-runner pnpm report
   fi
@@ -204,6 +213,69 @@ echo "Compose browser reports: $report_dir"
 if [[ "$system_status" -ne 0 ]]; then
   exit "$system_status"
 fi
+
+# An upstream failure logs the original request line. Use the encrypted cursor captured above
+# and verify that the useful error/access diagnostics contain no boundary names or record IDs.
+if [[ ! -f "$pagination_log_fixture" ]]; then
+  echo 'Pagination log safety test did not write its temporary fixture.' >&2
+  exit 1
+fi
+frontend_address="$(compose port frontend 8080)"
+frontend_port="${frontend_address##*:}"
+company_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.companyCursor)
+NODE
+)"
+compose stop backend
+proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://127.0.0.1:$frontend_port/api/companies?limit=1&cursor=$company_cursor")"
+if [[ "$proxy_status" != 502 && "$proxy_status" != 504 ]]; then
+  echo "Expected an upstream failure response (HTTP 502 or 504) after stopping the backend, received HTTP $proxy_status." >&2
+  exit 1
+fi
+compose logs --no-color frontend backend > artifacts/compose/pagination-log-safety.log 2>&1
+node --input-type=module - "$pagination_log_fixture" artifacts/compose/pagination-log-safety.log <<'NODE'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+const logs = await readFile(process.argv[3], 'utf8')
+for (const value of [fixture.companyName, fixture.contactName, fixture.contactId]) {
+  assert(!logs.includes(value), `service logs exposed cursor boundary data: ${value}`)
+}
+
+const lines = logs.split('\n')
+const redirectLine = lines.find((line) => line.includes(`"GET ${fixture.redirectPath} HTTP/1.1"`))
+assert(redirectLine, 'the internal redirect access log preserves the original request path')
+assert(!redirectLine.includes('?'), 'the internal redirect access log omits its query string')
+assert(!redirectLine.includes('/index.html'), 'the internal redirect does not replace the original path in the access log')
+
+const normalLine = lines.find((line) => line.includes('"GET /api/companies HTTP/1.1" 200'))
+assert(normalLine, 'normal pagination requests retain path and success status')
+const unmatchedLine = lines.find((line) => line.includes(`"GET ${fixture.unmatchedPath} HTTP/1.1" 404`))
+assert(unmatchedLine, 'unmatched routes retain path and status')
+for (const value of [fixture.companyName, fixture.companyId, fixture.contactName, fixture.contactId]) {
+  assert(!unmatchedLine.includes(value), `the unmatched-route log exposed cursor boundary data: ${value}`)
+}
+assert(lines.some((line) => /"GET \/api\/companies HTTP\/1\.1" 50[24]/u.test(line)), 'proxy failures retain path and status')
+
+const proxyError = lines.find((line) => /connect\(\) failed|upstream timed out/u.test(line) && line.includes('request: "GET /api/companies?'))
+assert(proxyError, 'the upstream failure diagnostic is present')
+for (const value of [fixture.companyName, fixture.companyId, fixture.contactName, fixture.contactId]) {
+  assert(!proxyError.includes(value), `the upstream failure diagnostic exposed cursor boundary data: ${value}`)
+}
+
+for (const [token, name, id] of [
+  [fixture.companyCursor, fixture.companyName, fixture.companyId],
+  [fixture.contactCursor, fixture.contactName, fixture.contactId],
+]) {
+  const decoded = Buffer.from(token, 'base64url').toString('utf8')
+  assert(!decoded.includes(name), 'a captured cursor cannot be decoded to its boundary name')
+  assert(!decoded.includes(id), 'a captured cursor cannot be decoded to its boundary ID')
+}
+NODE
 
 broken_init() {
   DB_INIT_DATABASE_URL=postgresql://lab_migrator:local-migrate@postgres:5432/missing_database \
