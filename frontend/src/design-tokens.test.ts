@@ -62,6 +62,18 @@ function hasLiteralColor(value: string, property: string, inlineStyle = false) {
   return /#[\da-f]{3,8}\b/i.test(normalized) || colorFunction.test(normalized) || ((inlineStyle || cssColorProperties.test(property)) && hasNamedColor)
 }
 
+function hasInterpolatedLiteralColor(expression: string, property: string) {
+  for (const match of expression.matchAll(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    const before = expression.slice(0, start)
+    const after = expression.slice(end)
+    if (/(?:===|!==|==|!=)\s*$/.test(before) || /^\s*(?:===|!==|==|!=)/.test(after)) continue
+    if (hasLiteralColor(match[0].slice(1, -1), property, true)) return true
+  }
+  return false
+}
+
 function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
   if (sourceType === 'css') {
     const uncommented = source.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -76,10 +88,7 @@ function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
     for (const [, property, quote, value] of declarations) {
       const interpolations = Array.from(value.matchAll(/\$\{([\s\S]*?)\}/g), ([, expression]) => expression)
       const staticValue = value.replace(/\$\{[\s\S]*?\}/g, ' ')
-      const dynamicValueHasLiteral = interpolations.some((expression) => {
-        const withoutComparisonStrings = expression.replace(/(===|!==|==|!=)\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, '$1')
-        return hasLiteralColor(withoutComparisonStrings, property, true)
-      })
+      const dynamicValueHasLiteral = interpolations.some((expression) => hasInterpolatedLiteralColor(expression, property))
       if (hasLiteralColor(staticValue, property, true) || (quote === '\x60' && dynamicValueHasLiteral)) {
         violations.push(`${property}: ${value}`)
       }
@@ -196,11 +205,13 @@ test('rejects literal colors in CSS declarations and JSX inline styles', () => {
     '<div style={{ borderInlineEndColor: "blue" }} />',
     '<div style={{ color: `\nred\n` }} />',
     '<div style={{ color: `${tone === "red" ? "red" : "var(--color-ink)"}` }} />',
+    '<div style={{ color: `${tone === red ? "#f00" : "var(--color-ink)"}` }} />',
     '<div style={{ color: `${tone ===\n "red" ?\n "#f00" : "var(--color-ink)"}` }} />',
   ]
   const approvedTsx = [
     '<div style={{ color: \'var(--color-brand)\' }} />',
     '<div style={{ color: `${tone === "red" ? "var(--color-brand)" : "var(--color-ink)"}` }} />',
+    '<div style={{ color: `${tone === red ? "var(--color-brand)" : "var(--color-ink)"}` }} />',
     '<div style={{ color: `${tone ===\n "red" ?\n "var(--color-brand)" : "var(--color-ink)"}` }} />',
   ]
 
