@@ -2,7 +2,7 @@
 
 **Repository:** `quality-engineering-lab`
 
-Quality Engineering Lab is a full-stack quality engineering lab that runs locally and uses containers as its default distribution format. A small, stateful Issue Tracker demonstrates test layers, quality gates, and continuous delivery. This document records architecture decisions. The [Iteration 1 Engineering Foundation](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md) defines the health-only first iteration and its release workflow.
+Quality Engineering Lab is a full-stack quality engineering lab that runs locally and uses containers as its default distribution format. A stateful CRM workflow demonstrates test layers, quality gates, and continuous delivery. This document records architecture decisions. The [Iteration 1 Engineering Foundation](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md) defines the health-only first iteration and its release workflow; subsequent issues add authentication, user administration, companies, and contacts.
 
 ## 1. Goals and principles
 
@@ -56,7 +56,7 @@ Each workspace owns its builds, tests, and deployment configuration. The pipelin
 
 ## 4. Application and request path
 
-The Issue Tracker is a single application. Its frontend calls the documented Fastify REST API, which accesses PostgreSQL through Drizzle. The browser uses same-origin `/api` URLs. Vite forwards them to the local API in development, Nginx proxies them inside Compose, and Vercel rewrites them to Railway in the cloud.
+The CRM is a single application. Its frontend calls the documented Fastify REST API, which accesses PostgreSQL through Drizzle. The browser uses same-origin `/api` URLs. Vite forwards them to the local API in development, Nginx proxies them inside Compose, and Vercel rewrites them to Railway in the cloud. The authenticated CRM routes list and create companies, read one company with its contacts, and create contacts under that company. List and detail reads use indexed keyset pagination with a default and maximum page size of 50; callers can traverse all results through `nextCursor`. The public health route remains available independently of sign-in.
 
 The independent Playwright runner receives `BASE_URL` and `API_URL`. External runs connect through reachable application URLs and can run outside the application container network.
 
@@ -64,7 +64,7 @@ Authentication uses `@fastify/session` with PostgreSQL-backed server-side sessio
 
 ## 5. Database, schema changes, and seeds
 
-Drizzle maintains the typed schema and generates migrations. Apply the same ordered, versioned SQL migration files in development, CI, and cloud deployments. Keep schema changes in a dedicated migration command. Application startup uses the existing schema. Serialize migrations and use expand/contract changes when versions overlap during rollout. The runtime database account has the permissions it needs to serve requests. The migration identity owns schema changes. Every persisted application table has non-null `created_at` and `updated_at` timestamps maintained by PostgreSQL; creation time is immutable and update time refreshes on row changes. Add both columns and timestamp triggers to every new application table.
+Drizzle maintains the typed schema and generates migrations. Apply the same ordered, versioned SQL migration files in development, CI, and cloud deployments. Keep schema changes in a dedicated migration command. Application startup uses the existing schema. Serialize migrations and use expand/contract changes when versions overlap during rollout. The runtime database account has the permissions it needs to serve requests. The migration identity owns schema changes. Every persisted application table has non-null `created_at` and `updated_at` timestamps maintained by PostgreSQL; creation time is immutable and update time refreshes on row changes. Add both columns and timestamp triggers to every new application table. CRM data uses `company` and `contact` tables with database-enforced foreign keys, non-empty names, owner/company indexes, and runtime `SELECT, INSERT` permissions. A company records its owner and creator from the authenticated user. A contact records its company and creator; its effective owner is resolved through the parent company. Backend reads and writes are scoped to the session user, and contact insertion checks parent ownership in the insert statement. Company and contact creation require an idempotency key stored under a per-owner or per-creator unique index, so retrying an uncertain request can return the original record while a new key permits an intentional duplicate name. Company contact counts are maintained by a restricted database trigger; list pages read the count without aggregating all contacts.
 
 - **Reference data** consists of fixed baseline records. Reference seeds can run repeatedly with the same result.
 - **Demo data** is prepared by an explicit, repeatable command for manual exploration.
@@ -98,7 +98,7 @@ The full Compose dependency chain is PostgreSQL ready → `db-init` succeeds →
 | Smoke | Tagged Playwright tests | Availability and essential behavior after deployment |
 | Regression | Playwright tags, projects, and filters | The selected regression suite |
 
-A business scenario can appear at multiple layers with different assertions. For example, an issue assignment can exercise a rule in unit tests, permissions and validation in API tests, and the user workflow in E2E. Use tags or projects for built-in suite selection. Use Playwright for component scenarios that need real browser behavior.
+A business scenario can appear at multiple layers with different assertions. The CRM workflow checks constraints in PostgreSQL integration tests, contract and two-user ownership through public API tests, and create/reload behavior in the browser. CRM write scenarios run only in isolated Compose projects; cloud smoke remains read-only. Use tags or projects for built-in suite selection. Use Playwright for component scenarios that need real browser behavior.
 
 Report Vitest code coverage by workspace. Track business scenario coverage and test execution results independently. Playwright and Allure report test results. Code coverage describes which code ran.
 
@@ -153,6 +153,6 @@ Document each command's target environment and credentials where applicable.
 
 ## 12. Delivery milestones
 
-The initial iteration established the full-stack foundation with a public health page, database initialization, local and container execution, layered tests, CI reports, and verified cloud deployments. Its [acceptance criteria](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#acceptance-criteria) govern that baseline. Issue #10 adds sign-in and server-side sessions; issue #18 tracks user account management. CRM records and their ownership contract remain future work.
+The initial iteration established the full-stack foundation with a public health page, database initialization, local and container execution, layered tests, CI reports, and verified cloud deployments. Its [acceptance criteria](docs/superpowers/specs/2026-12-04-iteration-1-engineering-foundation-design.md#acceptance-criteria) govern that baseline. Issue #10 adds sign-in and server-side sessions, issue #18 adds user account management, and issue #6 adds the first CRM records and their session-derived ownership contract.
 
 Evaluate a shared `devops/` directory, report history publication, GHCR, regression schedules, browser matrices, coverage thresholds, backup and restore, and operational limits as the project grows. Platform configuration, image behavior, test tool compatibility, and end-to-end deployment still require implementation and runtime verification.

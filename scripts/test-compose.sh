@@ -136,7 +136,7 @@ system_status=0
 compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
   -e TEST_ARTIFACTS_DIR="../$report_dir/system" \
   test-runner pnpm --filter @lab/testing exec playwright test \
-    --grep-invert '@unavailable|creates exactly one first administrator across concurrent public requests|creates the first administrator from the browser and closes setup|enforces admin authorization and user lifecycle through the public API|manages user accounts from the same-origin admin UI|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
+    --grep-invert '@unavailable|@crm-stateful|creates exactly one first administrator across concurrent public requests|creates the first administrator from the browser and closes setup|enforces admin authorization and user lifecycle through the public API|manages user accounts from the same-origin admin UI|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
 if [[ "$system_status" -eq 0 ]]; then
   # The admin API scenario signs in four times; start a fresh per-IP login window before it.
   compose restart backend
@@ -173,11 +173,29 @@ if [[ "$system_status" -eq 0 ]]; then
       --grep-invert '@unavailable' || system_status=$?
 fi
 if [[ "$system_status" -eq 0 ]]; then
+  # Keep the two-user CRM API check in a dedicated per-IP login window.
+  crm_status=0
+  crm_browser_status=0
+  compose restart backend
+  compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-api" \
+    -e TEST_ARTIFACTS_DIR="../$report_dir/companies-api" \
+    test-runner pnpm --filter @lab/testing exec playwright test specs/companies-api.spec.ts \
+      --grep-invert '@unavailable' || crm_status=$?
+  compose restart backend
+  compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-browser" \
+    -e TEST_ARTIFACTS_DIR="../$report_dir/companies-browser" \
+    test-runner pnpm --filter @lab/testing exec playwright test specs/companies.spec.ts \
+      --grep-invert '@unavailable' || crm_browser_status=$?
+  if [[ "$crm_status" -ne 0 || "$crm_browser_status" -ne 0 ]]; then
+    system_status=1
+  fi
+fi
+if [[ "$system_status" -eq 0 ]]; then
   compose stop postgres
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/outage" -e TEST_ARTIFACTS_DIR="../$report_dir/outage" \
     test-runner pnpm --filter @lab/testing test:unavailable || system_status=$?
 fi
-for suite in setup-api setup-browser system admin-api admin-browser auth-browser auth-api outage; do
+for suite in setup-api setup-browser system admin-api admin-browser auth-browser auth-api companies-api companies-browser outage; do
   if [[ -d "$report_dir/$suite/allure-results" ]]; then
     compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/$suite" test-runner pnpm report
   fi

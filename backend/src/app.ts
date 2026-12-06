@@ -4,16 +4,18 @@ import rateLimit from '@fastify/rate-limit'
 import session from '@fastify/session'
 import swagger from '@fastify/swagger'
 import Fastify from 'fastify'
+import type { FastifyServerOptions } from 'fastify'
 import { registerAuthRoutes } from './auth/routes.ts'
 import type { AuthOptions } from './auth/routes.ts'
 import { registerSetupRoutes } from './setup/routes.ts'
 import { registerUserRoutes } from './users/routes.ts'
+import { registerCompanyRoutes } from './companies/routes.ts'
 
 export interface AppOptions {
   hasHealthMarker: () => Promise<boolean>
   auth?: AuthOptions
   trustProxy?: boolean
-  logger?: boolean
+  logger?: FastifyServerOptions['logger']
 }
 
 const healthy = { status: 'healthy' } as const
@@ -30,7 +32,23 @@ function healthSchema(status: 'healthy' | 'unavailable', description: string) {
 }
 
 export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = false }: AppOptions) {
-  const app = Fastify({ logger, trustProxy })
+  const loggerOptions = typeof logger === 'object' && logger !== null ? logger : {}
+  const app = Fastify({
+    logger: logger ? {
+      ...loggerOptions,
+      serializers: {
+        ...loggerOptions.serializers,
+        req: (request) => ({
+          method: request.method,
+          url: request.url.split('?', 1)[0],
+          host: request.host,
+          remoteAddress: request.ip,
+          remotePort: request.socket?.remotePort,
+        }),
+      },
+    } : false,
+    trustProxy,
+  })
   app.setErrorHandler((error, request, reply) => {
     const statusCode = error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number'
       ? error.statusCode
@@ -117,6 +135,7 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
         if (auth.userManagement) {
           registerUserRoutes(authApp, { authUsers: auth.users, users: auth.userManagement })
         }
+        if (auth.companies) registerCompanyRoutes(authApp, { users: auth.users, companies: auth.companies })
       })
     })
   }

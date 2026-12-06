@@ -202,6 +202,196 @@ h1 {
   text-underline-offset: 0.2em;
 }
 
+.crm-page {
+  width: min(100% - 3rem, 68rem);
+  margin: 3.5rem auto 5rem;
+  border-top: 0.25rem solid #254b3d;
+  padding-top: 1.2rem;
+}
+
+.crm-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 2rem;
+  margin: 3rem 0 2.5rem;
+}
+
+.crm-header .auth-eyebrow {
+  margin-top: 1.8rem;
+}
+
+.crm-header h1 {
+  margin: 0;
+  font-size: clamp(3rem, 7vw, 5.25rem);
+}
+
+.crm-description {
+  max-width: 38rem;
+  margin: 0.8rem 0 0;
+  color: #405149;
+  font-size: 1.05rem;
+}
+
+.crm-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.2rem;
+  padding-top: 0.35rem;
+}
+
+.crm-navigation a,
+.crm-back-link {
+  color: #254b3d;
+  font-weight: 650;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.crm-panel {
+  margin: 1.4rem 0 1.8rem;
+  border: 1px solid #aeb9b0;
+  border-top: 0.2rem solid #ad8734;
+  padding: 1.35rem 1.5rem 1.5rem;
+  background: #fbfaf5;
+}
+
+.crm-section-heading h2 {
+  margin: 0 0 0.5rem;
+  font-family: "Instrument Serif", Georgia, serif;
+  font-size: 2.4rem;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.crm-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  border-bottom: 1px solid #d5d9ce;
+  padding-bottom: 0.8rem;
+}
+
+.crm-list-heading .auth-eyebrow {
+  margin-bottom: 0.45rem;
+}
+
+.crm-count {
+  margin: 0 0 0.3rem;
+  color: #527162;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.crm-form {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.32fr) minmax(14rem, 1fr);
+  align-items: center;
+  gap: 0.65rem 1.2rem;
+  max-width: 48rem;
+  margin-top: 1.1rem;
+}
+
+.crm-form label {
+  margin: 0;
+}
+
+.crm-form input {
+  min-height: 2.8rem;
+}
+
+.crm-form .auth-button {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 0.45rem;
+}
+
+.crm-optional {
+  color: #586960;
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.crm-company-list,
+.crm-contact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crm-company-row,
+.crm-contact-row {
+  border-bottom: 1px solid #d5d9ce;
+}
+
+.crm-company-row:last-child,
+.crm-contact-row:last-child {
+  border-bottom: 0;
+}
+
+.crm-company-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 0.2rem;
+  color: #17251f;
+  font-size: 1.05rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.crm-company-link:hover span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.crm-company-meta {
+  color: #586960;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.crm-contact-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 0.2rem;
+}
+
+.crm-contact-name {
+  font-weight: 650;
+}
+
+.crm-contact-email {
+  color: #586960;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.crm-empty {
+  margin: 0;
+  padding: 1.3rem 0.2rem;
+  color: #586960;
+  text-align: center;
+}
+
+.crm-error {
+  border-left: 0.2rem solid #a23b30;
+  padding: 0.75rem 1rem;
+  background: #f4e6df;
+}
+
+.crm-back-link {
+  display: inline-flex;
+  margin-top: 1rem;
+}
+
 .admin-page {
   width: min(100% - 3rem, 76rem);
   margin: 3.5rem auto 5rem;
@@ -454,6 +644,43 @@ h1 {
   .admin-header {
     display: block;
     margin-top: 2.5rem;
+  }
+
+  .crm-header {
+    display: block;
+    margin-top: 2.5rem;
+  }
+
+  .crm-header .auth-eyebrow {
+    margin-top: 1.5rem;
+  }
+
+  .crm-navigation {
+    margin-top: 1.2rem;
+  }
+
+  .crm-panel {
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+
+  .crm-form {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .crm-form label:not(:first-child) {
+    margin-top: 0.6rem;
+  }
+
+  .crm-form .auth-button {
+    grid-column: 1;
+  }
+
+  .crm-contact-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.2rem;
   }
 
   .admin-header .auth-eyebrow {

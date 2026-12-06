@@ -132,11 +132,11 @@
       },
       "contracts": {
         "disposition": "verified",
-        "rationale": "Public API health contract has a read-only test."
+        "rationale": "Independent API tests cover the public health and CRM company/contact contracts through the documented HTTP interface."
       },
       "integration": {
         "disposition": "verified",
-        "rationale": "Compose Playwright witnesses a same-origin browser request."
+        "rationale": "Compose Playwright witnesses same-origin health and CRM create, detail, and reload requests through the frontend ingress."
       },
       "deployment": {
         "disposition": "verified",
@@ -160,7 +160,9 @@
       "composeApiHealth",
       "cloudApiHealth",
       "composeAuthApi",
-      "composeBrowserAuth"
+      "composeBrowserAuth",
+      "composeCompanyApi",
+      "composeCompanyBrowser"
     ]
   },
   {
@@ -177,11 +179,11 @@
       },
       "contracts": {
         "disposition": "verified",
-        "rationale": "Disposable PostgreSQL tests verify the schema and database permissions; the public API test verifies the user-management contract and secret redaction."
+        "rationale": "Disposable PostgreSQL tests verify schema, ownership relationships, and database permissions; public API tests verify user-management and CRM ownership contracts without exposing internal ownership IDs."
       },
       "integration": {
         "disposition": "verified",
-        "rationale": "Compose Playwright exercises account authorization and lifecycle through the public API and same-origin browser UI."
+        "rationale": "Compose Playwright exercises account lifecycle and two-user CRM company/contact authorization through separate authenticated contexts and the same-origin browser UI."
       },
       "deployment": {
         "disposition": "partial",
@@ -204,7 +206,9 @@
       "setupBrowser",
       "accountSetupDeploymentConfig",
       "composeAdminUsersApi",
-      "composeAdminUsersBrowser"
+      "composeAdminUsersBrowser",
+      "databaseCrmOwnership",
+      "composeCompanyOwnershipApi"
     ]
   }
 ]

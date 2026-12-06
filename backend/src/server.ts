@@ -7,6 +7,7 @@ import { buildApp } from './app.ts'
 import { PostgresSessionStore } from './session/postgres-session-store.ts'
 import { PostgresSetupRepository } from './setup/repository.ts'
 import { PostgresUserManagementRepository } from './users/repository.ts'
+import { PostgresCompanyRepository } from './companies/repository.ts'
 
 const connectionString = process.env.DATABASE_URL
 if (!connectionString) {
@@ -39,6 +40,7 @@ const app = buildApp({
     sessionSecret,
     sessionStore,
     users: new PostgresAuthUserRepository(pool),
+    companies: new PostgresCompanyRepository(pool),
     setup: new PostgresSetupRepository(pool),
     userManagement: new PostgresUserManagementRepository(pool),
   },

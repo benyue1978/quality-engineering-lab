@@ -3,6 +3,7 @@ import { dummyPasswordHash, verifyPassword } from './passwords.ts'
 import type { AuthUser, AuthUserRepository } from './repository.ts'
 import type { SetupRepository } from '../setup/repository.ts'
 import type { UserManagementRepository } from '../users/repository.ts'
+import type { CompanyRepository } from '../companies/repository.ts'
 
 export interface SessionStore {
   set(sessionStoreId: string, session: FastifySession, callback: (error?: Error) => void): void
@@ -15,6 +16,7 @@ export interface AuthOptions {
   sessionSecret: string
   sessionStore: SessionStore
   users: AuthUserRepository
+  companies?: CompanyRepository
   setup?: SetupRepository
   userManagement?: UserManagementRepository
 }

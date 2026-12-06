@@ -98,6 +98,7 @@ export function LoginPage() {
         <section className="auth-panel signed-in-panel" aria-label="Signed-in account">
           <p className="auth-intro">Signed in as</p>
           <p className="signed-in-email">{state.user.email}</p>
+          <Link className="management-link" to="/companies">Open companies</Link>
           {state.user.role === 'admin' && <Link className="management-link" to="/admin/users">Manage users</Link>}
           {error && <p className="auth-error" role="alert">{error}</p>}
           <button className="auth-button auth-button-secondary" type="button" onClick={() => void handleSignOut()} disabled={pending}>
