@@ -98,6 +98,7 @@ test('keeps cursor data private through normal, unmatched, and internally redire
 
     if (fixturePath) {
       await mkdir(dirname(resolve(fixturePath)), { recursive: true })
+      // The Compose script reads this bind-mounted fixture on the host; it contains only generated test records.
       await writeFile(resolve(fixturePath), JSON.stringify({
         companyName: companyA.name,
         companyId: companyA.id,
@@ -107,7 +108,7 @@ test('keeps cursor data private through normal, unmatched, and internally redire
         contactCursor,
         redirectPath,
         unmatchedPath: `/api/pagination-log-unmatched-${suffix}`,
-      }), { mode: 0o600 })
+      }), { mode: 0o644 })
     }
   } finally {
     await request.dispose()
