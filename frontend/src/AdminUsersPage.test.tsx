@@ -109,6 +109,11 @@ test('lists users with created and updated timestamps and no credential fields',
   expect(container.querySelector(`time[datetime="${managedUser.createdAt}"]`)).toBeTruthy()
   expect(container.querySelector(`time[datetime="${managedUser.updatedAt}"]`)).toBeTruthy()
   expect(container.textContent).not.toMatch(/passwordHash|password_hash/iu)
+  const firstUserRow = container.querySelector('tbody tr')
+  expect(Array.from(firstUserRow?.querySelectorAll('td') ?? []).map((cell) => cell.getAttribute('data-label')))
+    .toEqual(['User', 'Role', 'Status', 'Created', 'Updated', 'Actions'])
+  expect(firstUserRow?.querySelector('td[data-label="User"] > .user-identity')).toBeTruthy()
+  expect(firstUserRow?.querySelector('td[data-label="Actions"] > .user-action-buttons')).toBeTruthy()
 })
 
 test('creates a user and clears the initial password form', async () => {
@@ -169,5 +174,48 @@ test('denies direct access to non-administrators and reports load failures', asy
     ? jsonResponse({ user: administrator })
     : jsonResponse({ error: 'Unavailable' }, 503)))
   renderPage()
-  expect(await screen.findByRole('alert')).toBeDefined()
+  expect((await screen.findByRole('alert')).textContent)
+    .toBe('Users could not be loaded. Refresh the page to reload the user list.')
+  expect(screen.queryByRole('button', { name: /try again|retry/iu })).toBeNull()
+})
+
+test('explains a failed account save while keeping the form open', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === '/api/auth/me') return jsonResponse({ user: administrator })
+    if (path === '/api/admin/users' && !init?.method) return jsonResponse({ users: [] })
+    if (path === '/api/auth/csrf') return jsonResponse({ token: 'test-csrf' })
+    if (path === '/api/admin/users' && init?.method === 'POST') return jsonResponse({ error: 'Unavailable' }, 503)
+    throw new Error(`Unexpected request: ${path}`)
+  }))
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Create user' }))
+  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'New User' } })
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.test' } })
+  fireEvent.change(screen.getByLabelText('Initial password'), { target: { value: 'long-initial-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+
+  expect((await screen.findByRole('alert')).textContent)
+    .toBe('User changes could not be saved. Check the details and use the form action to submit the changes.')
+  expect(screen.getByRole('heading', { name: 'Create user' })).toBeDefined()
+})
+
+test('explains a failed status change without changing the displayed account status', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === '/api/auth/me') return jsonResponse({ user: administrator })
+    if (path === '/api/admin/users') return jsonResponse({ users: [managedUser] })
+    if (path === '/api/auth/csrf') return jsonResponse({ token: 'test-csrf' })
+    if (path === `/api/admin/users/${managedUser.id}/deactivate`) return jsonResponse({ error: 'Unavailable' }, 503)
+    throw new Error(`Unexpected request: ${path}`)
+  }))
+  renderPage()
+
+  const row = await screen.findByRole('row', { name: /managed@example\.test/iu })
+  fireEvent.click(within(row).getByRole('button', { name: 'Deactivate' }))
+
+  expect((await screen.findByRole('alert')).textContent)
+    .toBe('User status could not be changed. Refresh the user list to confirm the current status.')
+  expect(screen.getByRole('row', { name: /managed@example\.test/iu }).textContent).toContain('active')
 })

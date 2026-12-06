@@ -98,6 +98,17 @@ test('routes a direct setup visit to sign-in after setup is complete', async () 
   expect(window.location.pathname === '/login', 'completed setup redirects directly to sign-in').toBe(true)
 })
 
+test('explains an unavailable setup check and does not show a retry action', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Unavailable')))
+
+  await renderApplication('/setup')
+
+  expect(await screen.findByRole('heading', { name: 'Setup unavailable' })).toBeDefined()
+  expect(document.title).toBe('Setup unavailable | Quality Engineering Lab')
+  expect(screen.getByText("We couldn't check whether workspace setup is required. Refresh the page before continuing.")).toBeDefined()
+  expect(screen.queryByRole('button', { name: /try again|retry/iu })).toBeNull()
+})
+
 test('keeps setup open after a conflict if no administrator exists', async () => {
   let setupStatusCalls = 0
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -122,6 +133,7 @@ test('keeps setup open after a conflict if no administrator exists', async () =>
   fireEvent.click(screen.getByRole('button', { name: /create administrator/i }))
 
   expect(await screen.findByRole('alert')).toBeDefined()
+  expect(screen.getByRole('alert').textContent).toBe('Setup could not be completed. Check the details you entered.')
   expect(window.location.pathname === '/setup', 'an open setup flow remains on its form').toBe(true)
   expect(setupStatusCalls > statusCallsBeforeSubmit, 'the UI rechecks whether setup is complete').toBe(true)
   expect(screen.getByRole('heading', { name: /create (the |your )?first administrator/i })).toBeDefined()

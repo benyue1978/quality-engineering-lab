@@ -21,6 +21,7 @@ Use semantic colors consistently across routes and states.
 | Token | Value | Role |
 | --- | --- | --- |
 | `--color-brand` | `#006C66` | Primary actions, active navigation, links, focus outline |
+| `--color-on-brand` | `#FFFFFF` | Text on brand-filled controls |
 | `--color-brand-hover` | `#005852` | Hovered primary actions and links |
 | `--color-brand-pressed` | `#004844` | Pressed primary actions |
 | `--color-brand-soft` | `#E5F3F1` | Selected rows and subtle active surfaces |
@@ -35,9 +36,20 @@ Use semantic colors consistently across routes and states.
 | `--color-success` | `#246A45` | Successful operation status |
 | `--color-warning` | `#805600` | Warnings needing attention |
 | `--color-danger` | `#A12C24` | Errors and destructive actions |
+| `--color-danger-soft` | `#F9E7E5` | Subtle error message surface |
 | `--color-info` | `#245C8A` | Informational status |
 
 The brand accent evolves the existing forest green into a clearer signal teal. Use it for interactive emphasis, not for large decorative fields. Status colors are reserved for status and feedback; pair color with text or an icon so color alone never carries meaning.
+
+## 2.1 Radius and Shadow Tokens
+
+| Token | Value | Role |
+| --- | --- | --- |
+| `--radius-control` | `3px` | Inputs, buttons, and compact labels |
+| `--radius-status-dot` | `50%` | Circular status indicators |
+| `--shadow-overlay` | `0 12px 32px rgb(24 35 36 / 0.18)` | Overlays that overlap page content |
+
+Use the overlay shadow only for menus and dialogs. Keep ordinary panels and rows flat. Do not introduce one-off radius or shadow values.
 
 ## 3. Typography Rules
 
@@ -53,6 +65,7 @@ Use the native system sans-serif stack for interface text and a native monospace
 | Supporting metadata | 13–14px, 1.4 | 400–500 |
 
 Keep prose left-aligned. Use sentence case. Avoid oversized light-weight display headlines, all-caps eyebrows, compressed tracking, and long centered paragraphs.
+Keep product interface copy in English and use the native system sans-serif stack unless a page-specific requirement is approved.
 
 ## 4. Component Styling
 
@@ -66,8 +79,9 @@ Keep prose left-aligned. Use sentence case. Avoid oversized light-weight display
 ### Forms
 
 - Place visible labels above controls and associate hints with inputs using `aria-describedby` when appropriate.
-- Use white surfaces, 1px hairline borders, and a 3px radius. Focus uses a 2px brand outline with a 2px offset.
+- Use white surfaces, 1px hairline borders, and `--radius-control` (3px). Focus uses a 2px brand outline with a 2px offset.
 - Show validation and request errors beside the relevant form or field, using plain actionable language.
+- Avoid generic customer-facing “Try again” or “Retry” buttons and copy. State what failed and give the next useful, task-specific action; keep any repeat action under its normal action label.
 - Distinguish required, optional, pending, success, and error states without relying on color alone.
 
 ### Tables and record lists
@@ -126,15 +140,31 @@ Use content-driven changes at these starting points and adjust when real content
 
 Maintain 44px minimum touch targets, 16px body text where possible, wrap long names and email addresses, and prevent viewport overflow. Respect `prefers-reduced-motion` and avoid nonessential motion.
 
-## 9. Agent Prompt Guide
+## 9. Page-by-Page Redesign Workflow
 
-Before a substantial UI change, summarize the user task, information hierarchy, reused components, copy, and loading, empty, error, and populated states. Wait for the product owner's approval before changing the interface. Then:
+Redesign the existing product one page at a time. Track the overall effort in its GitHub issue; keep each page's approved design and implementation record in `docs/superpowers/specs/YYYY-MM-DD-<page>-redesign.md`. Link every page spec from the issue.
 
-1. Follow this file and the existing architecture in `ARCHITECTURE.md`.
-2. Reuse React, Vite, and plain CSS. Do not add Tailwind, a component library, fonts, icons, or animation packages without an approved need.
-3. Use semantic CSS custom properties instead of one-off visual values.
-4. Preserve authentication, authorization, same-origin `/api` routing, and existing behavior.
-5. Compare desktop and mobile browser output with this file and inspect the Git diff for style drift.
+### Phase 1: Inspect and propose
+
+1. Read this file, `ARCHITECTURE.md`, relevant requirements, the current route and component, its API contract, and related tests. Record current behavior and flag material conflicts or unknowns.
+2. Propose one page only. Include its user and task, the single core action, information hierarchy and desktop/mobile layout, components to reuse, final English copy, loading/empty/error/populated/pending states, constraints, assumptions, risks, and acceptance checks.
+3. Save the proposal in the page-specific spec. Show it to the product owner and wait for explicit approval before changing interface code, styles, dependencies, or configuration. Resolve meaningful layout and behavior choices before approval; mark implementation details that can safely follow existing patterns as the builder's call.
+
+### Phase 2: Implement the approved page
+
+1. Keep implementation within the approved page and acceptance checks. Preserve existing contracts and behavior unless the approved design says otherwise.
+2. Add or update behavior tests before the corresponding implementation where practical. Keep page-specific code and tests in `frontend/`; do not introduce a component kit or assets without an approved need.
+3. Use React, Vite, and Tailwind CSS v4. Keep component selectors where they fit; define project tokens in `@theme` and reference them through semantic variables. Do not use Tailwind's default color, radius, or shadow namespaces, arbitrary theme values, or raw CSS color/radius/shadow literals outside the theme definition.
+4. Preserve authentication, authorization, same-origin `/api` routing, and the existing API contract.
+
+### Phase 3: Close the visual loop
+
+1. Run the affected frontend tests, typecheck, production build, and repository lint. Report actual results and any checks not run.
+2. Use Playwright to capture desktop (1440×900) and mobile (390×844) views with isolated, deterministic data. Never place credentials or customer data in screenshots. Check content wrapping, touch targets, focus, responsive overflow, and the approved loading/empty/error/populated states.
+3. Review changed files against this design system and the installed `web-design-guidelines` skill. Fix in-scope findings, inspect the final Git diff, and update the page spec and GitHub issue with screenshots and verification results.
+4. Present the completed page and wait for confirmation before starting the next page. Do not commit, push, or merge without authorization.
+
+Use the same three phases for each remaining route. Do not combine multiple page implementations into one approval.
 
 ## Reference License
 
