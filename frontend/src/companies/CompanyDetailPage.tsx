@@ -5,43 +5,6 @@ import { WorkspaceHeader } from '../WorkspaceHeader'
 import { createContact, createIdempotencyKey, getCompany } from './companies-api'
 import type { CompanyDetail, Contact } from './companies-api'
 
-const CONTACT_REFRESH_MAX_PAGES = 2
-
-async function loadContactWindow(
-  companyId: string,
-  visibleContacts: Contact[],
-  isCurrent: () => boolean,
-): Promise<{ detail: CompanyDetail; preservesVisibleContacts: boolean }> {
-  const firstPage = await getCompany(companyId)
-  const contacts = [...firstPage.contacts]
-  const contactIds = new Set(contacts.map(({ id }) => id))
-  const visibleIds = new Set(visibleContacts.map(({ id }) => id))
-  let page = firstPage
-  let pagesRead = 1
-
-  while (
-    visibleIds.size > 0 &&
-    !Array.from(visibleIds).every((id) => contactIds.has(id)) &&
-    page.nextCursor &&
-    pagesRead < CONTACT_REFRESH_MAX_PAGES &&
-    isCurrent()
-  ) {
-    page = await getCompany(companyId, { cursor: page.nextCursor })
-    pagesRead += 1
-    for (const contact of page.contacts) {
-      if (!contactIds.has(contact.id)) {
-        contactIds.add(contact.id)
-        contacts.push(contact)
-      }
-    }
-  }
-
-  return {
-    detail: { ...firstPage, contacts, nextCursor: page.nextCursor },
-    preservesVisibleContacts: Array.from(visibleIds).every((id) => contactIds.has(id)),
-  }
-}
-
 export function CompanyDetailPage() {
   const { companyId } = useParams()
   return <CompanyDetailContent key={companyId} companyId={companyId} />
@@ -66,7 +29,6 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
   const paginationRequestRef = useRef(0)
   const isMountedRef = useRef(true)
   const refreshingContactsRef = useRef(false)
-  const contactRefreshQueueRef = useRef<Promise<void>>(Promise.resolve())
   const recentlyAddedRef = useRef<Contact[]>([])
   const contactNameInputRef = useRef<HTMLInputElement>(null)
   const createAttempt = useRef<{
@@ -163,7 +125,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     }
   }
 
-  function refreshContactsAfterCreate() {
+  function refreshContactsAfterCreate(savedContact: Contact) {
     if (!companyId) return
     const generation = ++detailGenerationRef.current
     paginationRequestRef.current += 1
@@ -174,20 +136,17 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     setContactRefreshError(null)
 
     const isCurrent = () => isMountedRef.current && generation === detailGenerationRef.current
-    const refresh = contactRefreshQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
+    void getCompany(companyId)
+      .then((result) => {
         if (!isCurrent()) return
-        const current = detailRef.current
-        if (!current || current.company.id !== companyId) return
-        const result = await loadContactWindow(companyId, current.contacts, isCurrent)
-        if (!isCurrent()) return
-        if (!result.preservesVisibleContacts) return
-
-        detailRef.current = result.detail
-        setDetail(result.detail)
+        detailRef.current = result
+        setDetail(result)
         setPaginationError(null)
-        removeRecentlyAdded(result.detail.contacts)
+        if (result.contacts.some(({ id }) => id === savedContact.id)) {
+          removeRecentlyAdded(result.contacts)
+        } else {
+          addRecentlyAdded(savedContact)
+        }
       })
       .catch(() => {
         if (isCurrent()) {
@@ -200,7 +159,6 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
           setRefreshingContacts(false)
         }
       })
-    contactRefreshQueueRef.current = refresh
   }
 
   async function submitContact(event: React.FormEvent<HTMLFormElement>) {
@@ -236,7 +194,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
       const currentDetail = detailRef.current
       if (currentDetail && !currentDetail.contacts.some(({ id }) => id === contact.id)) addRecentlyAdded(contact)
       setPending(false)
-      refreshContactsAfterCreate()
+      refreshContactsAfterCreate(contact)
     } catch {
       if (isMountedRef.current) setFormError('Contact could not be added. Check your connection and the contact details.')
     } finally {

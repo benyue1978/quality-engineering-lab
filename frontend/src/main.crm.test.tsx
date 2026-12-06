@@ -55,6 +55,7 @@ function mockCrmApi({
   listResponses = [],
   contactPostResponse,
   contactRefreshResponse,
+  contactPageResponse,
   includeSecondCompany = false,
   companyPostFailures = 0,
   contactPostFailures = 0,
@@ -72,6 +73,7 @@ function mockCrmApi({
   listResponses?: Array<Response | Promise<Response>>
   contactPostResponse?: Promise<Response>
   contactRefreshResponse?: Promise<Response>
+  contactPageResponse?: Promise<Response>
   includeSecondCompany?: boolean
   companyPostFailures?: number
   contactPostFailures?: number
@@ -103,6 +105,7 @@ function mockCrmApi({
   let listRequestIndex = 0
   let companyPostCount = 0
   let contactPostCount = 0
+  let contactPageResponseUsed = false
   let contactRefreshResponseUsed = false
 
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -167,6 +170,10 @@ function mockCrmApi({
     }
     const companyDetailPath = routePath.match(/^\/api\/companies\/([^/]+)$/)
     if (companyDetailPath) {
+      if (contactPageResponse && requestUrl.searchParams.has('cursor') && !contactPageResponseUsed) {
+        contactPageResponseUsed = true
+        return await contactPageResponse
+      }
       if (contactRefreshResponse && contactPostCount > 0 && !contactRefreshResponseUsed) {
         contactRefreshResponseUsed = true
         return await contactRefreshResponse
@@ -572,7 +579,7 @@ test('keeps contacts in name-and-ID order after adding a contact', async () => {
   expect(createCall).toBeDefined()
 })
 
-test('shows a created contact separately until bounded pagination reaches its API position', async () => {
+test('shows a created contact separately until fresh pagination reaches its API position', async () => {
   const initialContacts = Array.from({ length: 51 }, (_, index) => ({
     ...contact,
     id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
@@ -605,6 +612,126 @@ test('shows a created contact separately until bounded pagination reaches its AP
     'Contact 050',
     'Zzz Recently Added',
   ])
+})
+
+test('resets the loaded contact pages and reaches a created contact through new pagination', async () => {
+  const initialContacts = ['A', 'B', 'C', 'D', 'F', 'G', 'H'].map((name, index) => ({
+    ...contact,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name,
+    email: '',
+  }))
+  const { calls } = mockCrmApi({ initialContacts, contactPageSize: 2 })
+  await renderApplication(`/companies/${companyId}`)
+
+  const contactsRegion = await screen.findByRole('region', { name: 'Contacts' })
+  await within(contactsRegion).findByText('A')
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  await within(contactsRegion).findByText('C')
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  await within(contactsRegion).findByText('F')
+  expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+    'A', 'B', 'C', 'D', 'F', 'G',
+  ])
+
+  fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'E' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  expect(screen.getByText('E')).toBeDefined()
+  await waitFor(() => {
+    expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['A', 'B'])
+  })
+  const detailReads = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method)
+  const refreshedFirstPage = new URL(detailReads.at(-1)!.path, 'http://crm.test')
+  expect(refreshedFirstPage.searchParams.has('cursor')).toBe(false)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  await within(contactsRegion).findByText('C')
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { name: 'Recently added' })).toBeNull()
+    expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'A', 'B', 'C', 'D', 'E', 'F',
+    ])
+  })
+  expect(within(contactsRegion).getAllByText('E')).toHaveLength(1)
+})
+
+test('ignores an in-flight old-cursor response after a create resets the list', async () => {
+  const pendingContact = deferred<Response>()
+  const pendingPage = deferred<Response>()
+  const secondContact = { ...contact, id: '00000000-0000-4000-8000-000000000002', name: 'B', email: '' }
+  const thirdContact = { ...contact, id: '00000000-0000-4000-8000-000000000003', name: 'C', email: '' }
+  const createdContact = { ...contact, id: '00000000-0000-4000-8000-000000000004', name: 'Z', email: '' }
+  mockCrmApi({
+    initialContacts: [{ ...contact, name: 'A', email: '' }, secondContact, thirdContact],
+    contactPageSize: 1,
+    contactPostResponse: pendingContact.promise,
+    contactPageResponse: pendingPage.promise,
+  })
+  await renderApplication(`/companies/${companyId}`)
+
+  expect(await screen.findByText('A')).toBeDefined()
+  fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Z' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  await screen.findByRole('button', { name: 'Adding contact…' })
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+
+  await act(async () => {
+    pendingContact.resolve(Response.json({ contact: createdContact }, { status: 201 }))
+    await pendingContact.promise
+  })
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Load more contacts' })).toBeDefined())
+
+  await act(async () => {
+    pendingPage.resolve(Response.json({
+      company: { id: companyId, name: 'Northstar Fieldworks', createdAt: companyTimestamp, updatedAt: companyTimestamp },
+      contacts: [secondContact],
+      nextCursor: '2',
+    }))
+    await pendingPage.promise
+  })
+  const contactsRegion = screen.getByRole('region', { name: 'Contacts' })
+  expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['A'])
+
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  expect(await within(contactsRegion).findByText('B')).toBeDefined()
+  expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['A', 'B'])
+})
+
+test('does not update the new company after the first-page refresh completes', async () => {
+  const pendingRefresh = deferred<Response>()
+  const { calls } = mockCrmApi({ contactRefreshResponse: pendingRefresh.promise, includeSecondCompany: true })
+  await renderApplication(`/companies/${companyId}`)
+
+  fireEvent.change(await screen.findByLabelText('Contact name'), { target: { value: 'New contact' } })
+  const detailReadsBeforeCreate = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method).length
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  await waitFor(() => {
+    expect(calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method))
+      .toHaveLength(detailReadsBeforeCreate + 1)
+  })
+
+  window.history.pushState(null, '', `/companies/${secondCompanyId}`)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  expect(await screen.findByRole('heading', { name: 'Wayfarer Analytics' })).toBeDefined()
+
+  await act(async () => {
+    pendingRefresh.resolve(Response.json({
+      company: { id: companyId, name: 'Northstar Fieldworks', createdAt: companyTimestamp, updatedAt: companyTimestamp },
+      contacts: [{ ...contact, id: 'd9b57bd3-f144-4e58-87d2-50edc9f2b5d0', name: 'New contact', email: '' }],
+      nextCursor: null,
+    }))
+    await pendingRefresh.promise
+  })
+  expect(screen.getByRole('heading', { name: 'Wayfarer Analytics' })).toBeDefined()
+  expect(screen.queryByText('New contact')).toBeNull()
+  expect(calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method))
+    .toHaveLength(detailReadsBeforeCreate + 1)
 })
 
 test('keeps the API collation when a new contact changes mixed-case ordering', async () => {
