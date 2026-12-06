@@ -57,11 +57,16 @@ test('keeps cursor data private through normal, unmatched, and internally redire
     )
     expect(firstContactResponse.status()).toBe(201)
     expect(secondContactResponse.status()).toBe(201)
-    const contactA = (await readJson(firstContactResponse)).contact as { id: string; name: string }
 
     const companyFirstPage = await requestWithSafeErrors(request, '/api/companies?limit=1')
     expect(companyFirstPage.status()).toBe(200)
-    const companyCursor = (await readJson(companyFirstPage)).nextCursor
+    const companyFirstPageBody = await readJson(companyFirstPage) as {
+      companies: Array<{ id: string; name: string }>
+      nextCursor: string | null
+    }
+    const companyBoundary = companyFirstPageBody.companies[0]
+    expect(companyBoundary).toBeDefined()
+    const companyCursor = companyFirstPageBody.nextCursor
     expect(typeof companyCursor).toBe('string')
     const companySecondPage = await requestWithSafeErrors(
       request,
@@ -72,7 +77,13 @@ test('keeps cursor data private through normal, unmatched, and internally redire
 
     const contactsFirstPage = await requestWithSafeErrors(request, `/api/companies/${companyA.id}?limit=1`)
     expect(contactsFirstPage.status()).toBe(200)
-    const contactCursor = (await readJson(contactsFirstPage)).nextCursor
+    const contactsFirstPageBody = await readJson(contactsFirstPage) as {
+      contacts: Array<{ id: string; name: string }>
+      nextCursor: string | null
+    }
+    const contactBoundary = contactsFirstPageBody.contacts[0]
+    expect(contactBoundary).toBeDefined()
+    const contactCursor = contactsFirstPageBody.nextCursor
     expect(typeof contactCursor).toBe('string')
     const contactsSecondPage = await requestWithSafeErrors(
       request,
@@ -100,11 +111,11 @@ test('keeps cursor data private through normal, unmatched, and internally redire
       await mkdir(dirname(resolve(fixturePath)), { recursive: true })
       // The Compose script reads this bind-mounted fixture on the host; it contains only generated test records.
       await writeFile(resolve(fixturePath), JSON.stringify({
-        companyName: companyA.name,
-        companyId: companyA.id,
+        companyName: companyBoundary.name,
+        companyId: companyBoundary.id,
         companyCursor,
-        contactName: contactA.name,
-        contactId: contactA.id,
+        contactName: contactBoundary.name,
+        contactId: contactBoundary.id,
         contactCursor,
         redirectPath,
         unmatchedPath: `/api/pagination-log-unmatched-${suffix}`,
