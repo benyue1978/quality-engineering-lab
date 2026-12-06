@@ -73,8 +73,16 @@ function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
   const styleObjects = source.matchAll(/\bstyle\s*=\s*\{\s*\{([\s\S]*?)\}\s*\}/g)
   for (const [, style] of styleObjects) {
     const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"\x60])([\\s\\S]*?)\\2`, 'g'))
-    for (const [, property, , value] of declarations) {
-      if (hasLiteralColor(value, property, true)) violations.push(`${property}: ${value}`)
+    for (const [, property, quote, value] of declarations) {
+      const interpolations = Array.from(value.matchAll(/\$\{([\s\S]*?)\}/g), ([, expression]) => expression)
+      const staticValue = value.replace(/\$\{[\s\S]*?\}/g, ' ')
+      const dynamicValueHasLiteral = interpolations.some((expression) => {
+        const withoutComparisonStrings = expression.replace(/(===|!==|==|!=)\s*(["'])(?:\\.|[\s\S])*?\2/g, '$1')
+        return hasLiteralColor(withoutComparisonStrings, property, true)
+      })
+      if (hasLiteralColor(staticValue, property, true) || (quote === '\x60' && dynamicValueHasLiteral)) {
+        violations.push(`${property}: ${value}`)
+      }
     }
   }
   return violations
@@ -187,9 +195,13 @@ test('rejects literal colors in CSS declarations and JSX inline styles', () => {
     '<div style={{ borderTopColor: "red" }} />',
     '<div style={{ borderInlineEndColor: "blue" }} />',
     '<div style={{ color: `\nred\n` }} />',
+    '<div style={{ color: `${tone === "red" ? "red" : "var(--color-ink)"}` }} />',
+    '<div style={{ color: `${tone ===\n "red" ?\n "#f00" : "var(--color-ink)"}` }} />',
   ]
   const approvedTsx = [
     '<div style={{ color: \'var(--color-brand)\' }} />',
+    '<div style={{ color: `${tone === "red" ? "var(--color-brand)" : "var(--color-ink)"}` }} />',
+    '<div style={{ color: `${tone ===\n "red" ?\n "var(--color-brand)" : "var(--color-ink)"}` }} />',
   ]
 
   for (const source of forbiddenCss) expect(findLiteralColorViolations(source, 'css'), source).not.toEqual([])
