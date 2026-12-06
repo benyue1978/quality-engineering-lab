@@ -29,6 +29,7 @@ export function HealthPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    document.title = 'System health | Quality Engineering Lab'
 
     async function checkHealth() {
       let nextStatus: HealthStatus = 'unavailable'

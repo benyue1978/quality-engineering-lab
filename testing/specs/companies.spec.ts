@@ -23,8 +23,8 @@ test('creates a company and contact then restores them after reload', {
   await enterFieldValue(page, 'Email', credentials.email)
   await enterFieldValue(page, 'Password', credentials.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('link', { name: 'Open companies' })).toBeVisible()
-  await page.getByRole('link', { name: 'Open companies' }).click()
+  await expect(page.getByRole('link', { name: 'Companies' })).toBeVisible()
+  await page.getByRole('link', { name: 'Companies' }).click()
 
   await expect(page.getByRole('heading', { name: 'Companies' })).toBeVisible()
   await enterFieldValue(page, 'Company name', companyName)
@@ -35,7 +35,7 @@ test('creates a company and contact then restores them after reload', {
 
   await expect(page.getByRole('heading', { name: companyName })).toBeVisible()
   await enterFieldValue(page, 'Contact name', contactName)
-  await enterFieldValue(page, 'Email', contactEmail)
+  await enterFieldValue(page, 'Email (optional)', contactEmail)
   await page.getByRole('button', { name: 'Add contact' }).click()
   await expect(page.getByText(contactName, { exact: true })).toBeVisible()
   await expect(page.getByText(contactEmail, { exact: true })).toBeVisible()
@@ -45,7 +45,7 @@ test('creates a company and contact then restores them after reload', {
   await expect(page.getByText(contactName, { exact: true })).toBeVisible()
   await expect(page.getByText(contactEmail, { exact: true })).toBeVisible()
 
-  await page.getByRole('link', { name: 'All companies' }).click()
+  await page.getByRole('link', { name: 'Companies' }).click()
   await page.reload()
   await expect(page.getByRole('link', { name: new RegExp(companyName) })).toBeVisible()
 })

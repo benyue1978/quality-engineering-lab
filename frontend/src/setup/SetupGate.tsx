@@ -8,7 +8,6 @@ type GateState = 'checking' | 'required' | 'complete' | 'unavailable'
 
 export function SetupGate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<GateState>('checking')
-  const [retry, setRetry] = useState(0)
   const [completionPath, setCompletionPath] = useState<'/admin/users' | '/login' | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
@@ -29,11 +28,16 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
       active = false
       controller.abort()
     }
-  }, [retry])
+  }, [])
 
   useEffect(() => {
     if (location.pathname !== '/setup') setCompletionPath(null)
   }, [location.pathname])
+
+  useEffect(() => {
+    if (state === 'checking') document.title = 'Checking workspace setup | Quality Engineering Lab'
+    if (state === 'unavailable') document.title = 'Setup unavailable | Quality Engineering Lab'
+  }, [state])
 
   const finishSetup = useCallback((path: '/admin/users' | '/login') => {
     setCompletionPath(path)
@@ -51,13 +55,10 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
     return (
       <main className="auth-page">
         <p className="site-name">Quality Engineering Lab</p>
-        <section className="auth-panel" aria-labelledby="setup-unavailable-title">
-          <h1 id="setup-unavailable-title">Setup unavailable</h1>
-          <p className="auth-message">We could not check the system setup. Try again in a moment.</p>
-          <button className="auth-button" type="button" onClick={() => setRetry((value) => value + 1)}>
-            Try again
-          </button>
-        </section>
+        <header className="auth-heading">
+          <h1>Setup unavailable</h1>
+          <p>We couldn't check whether workspace setup is required. Refresh the page before continuing.</p>
+        </header>
       </main>
     )
   }

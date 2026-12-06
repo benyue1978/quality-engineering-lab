@@ -16,6 +16,7 @@ export function SetupPage({ onCreated, onAlreadyCompleted }: SetupPageProps) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    document.title = 'Create the first administrator | Quality Engineering Lab'
     if (completion === 'created') onCreated()
     else if (completion === 'already-completed') onAlreadyCompleted()
   }, [completion, onAlreadyCompleted, onCreated])
@@ -42,7 +43,7 @@ export function SetupPage({ onCreated, onAlreadyCompleted }: SetupPageProps) {
           // Keep the page available with a generic message if setup status cannot be refreshed.
         }
       }
-      setError('Setup could not be completed. Check your details and try again.')
+      setError('Setup could not be completed. Check the details you entered.')
     } finally {
       setPending(false)
     }
@@ -51,13 +52,12 @@ export function SetupPage({ onCreated, onAlreadyCompleted }: SetupPageProps) {
   return (
     <main className="auth-page">
       <p className="site-name">Quality Engineering Lab</p>
-      <div className="auth-heading">
-        <p className="auth-eyebrow">First-run setup</p>
+      <header className="auth-heading">
         <h1>Create the first administrator</h1>
-      </div>
+        <p>Set up the administrator account for this workspace.</p>
+      </header>
 
       <form className="auth-panel auth-form" onSubmit={(event) => void handleSubmit(event)}>
-        <p className="auth-intro">Create the administrator account that will manage this workspace.</p>
         <label htmlFor="setup-email">Email</label>
         <input
           autoComplete="username"

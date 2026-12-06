@@ -41,6 +41,16 @@ test('shows the sign-in form after the current session is rejected', async () =>
   }))
 })
 
+test('shows a refresh instruction instead of a retry button when session status is unavailable', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Unavailable')))
+
+  renderLoginPage()
+
+  expect(await screen.findByRole('heading', { name: 'Session unavailable' })).toBeDefined()
+  expect(screen.getByText("We couldn't check your session. Refresh the page to check your account status.")).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+})
+
 test('keeps the sign-in request pending and disables duplicate submission', async () => {
   let finishLogin!: (response: Response) => void
   const loginResponse = new Promise<Response>((resolve) => { finishLogin = resolve })
@@ -85,6 +95,26 @@ test('shows a generic credential error when login is rejected', async () => {
   expect(screen.queryByText('Invalid email or password')).toBeNull()
 })
 
+test('describes a sign-in service failure without generic retry wording', async () => {
+  const fetchApi = vi.fn(async (input: RequestInfo | URL) => {
+    if (input === '/api/auth/me') return jsonResponse({ error: 'Authentication required' }, 401)
+    if (input === '/api/auth/csrf') return jsonResponse({ token: 'csrf-token' })
+    if (input === '/api/auth/login') return jsonResponse({ error: 'Unavailable' }, 503)
+    throw new Error(`Unexpected request: ${String(input)}`)
+  })
+  vi.stubGlobal('fetch', fetchApi)
+
+  renderLoginPage()
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email' }), {
+    target: { value: demoUser.email },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'temporary-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+  expect((await screen.findByRole('alert')).textContent)
+    .toBe('Sign in could not be completed. Check your connection or refresh the page.')
+})
+
 test('shows the authenticated user after successful sign-in', async () => {
   const fetchApi = vi.fn(async (input: RequestInfo | URL) => {
     if (input === '/api/auth/me') return jsonResponse({ error: 'Authentication required' }, 401)
@@ -101,8 +131,10 @@ test('shows the authenticated user after successful sign-in', async () => {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'temporary-password' } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-  expect(await screen.findByRole('heading', { name: 'You are signed in' })).toBeDefined()
+  expect(await screen.findByRole('heading', { name: 'Your account' })).toBeDefined()
   expect(screen.getByText(demoUser.email)).toBeDefined()
+  expect(screen.getByRole('main').id).toBe('account-main')
+  expect(screen.getByRole('link', { name: 'Skip to main content' }).getAttribute('href')).toBe('#account-main')
   expect(fetchApi).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     method: 'POST',
     credentials: 'same-origin',
@@ -117,7 +149,7 @@ test('restores an existing session when the page loads', async () => {
   renderLoginPage()
 
   expect(await screen.findByText(demoUser.email)).toBeDefined()
-  expect(screen.getByRole('heading', { name: 'You are signed in' })).toBeDefined()
+  expect(screen.getByRole('heading', { name: 'Your account' })).toBeDefined()
   expect(screen.queryByRole('textbox', { name: 'Email' })).toBeNull()
 })
 
@@ -141,6 +173,23 @@ test('signs out through the CSRF-protected API and returns to the form', async (
   })))
 })
 
+test('explains a failed sign-out with a page refresh instruction', async () => {
+  const fetchApi = vi.fn(async (input: RequestInfo | URL) => {
+    if (input === '/api/auth/me') return jsonResponse({ user: demoUser })
+    if (input === '/api/auth/csrf') return jsonResponse({ token: 'csrf-token' })
+    if (input === '/api/auth/logout') return jsonResponse({ error: 'Unavailable' }, 503)
+    throw new Error(`Unexpected request: ${String(input)}`)
+  })
+  vi.stubGlobal('fetch', fetchApi)
+
+  renderLoginPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+  expect((await screen.findByRole('alert')).textContent)
+    .toBe('Sign out could not be completed. Refresh the page to check your account status.')
+  expect(screen.getByRole('heading', { name: 'Your account' })).toBeDefined()
+})
+
 test('shows the management link only for administrators', async () => {
   const admin = { ...demoUser, role: 'admin' as const }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ user: admin })))
@@ -152,6 +201,6 @@ test('shows the management link only for administrators', async () => {
 
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ user: demoUser })))
   renderLoginPage()
-  expect(await screen.findByRole('heading', { name: 'You are signed in' })).toBeDefined()
+  expect(await screen.findByRole('heading', { name: 'Your account' })).toBeDefined()
   expect(screen.queryByRole('link', { name: 'Manage users' })).toBeNull()
 })

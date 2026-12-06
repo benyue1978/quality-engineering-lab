@@ -19,7 +19,7 @@ Quality Engineering Lab is a full-stack quality engineering lab that runs locall
 | --- | --- |
 | Monorepo | pnpm workspaces |
 | Workspaces | `frontend`, `backend`, `database`, and `testing` |
-| Frontend | React, Vite, React Router, TypeScript, Vitest, and React Testing Library |
+| Frontend | React, Vite, React Router, TypeScript, Tailwind CSS v4, Vitest, and React Testing Library |
 | Frontend delivery | Nginx serves static assets in Compose. Vercel hosts the cloud frontend. |
 | Backend | Fastify, TypeScript, REST, OpenAPI, and Vitest |
 | Backend delivery | Node.js container in Compose and Railway in the cloud |
@@ -32,6 +32,8 @@ Quality Engineering Lab is a full-stack quality engineering lab that runs locall
 | Shared operations code | Add `devops/` as a regular directory when shared scripts need a home |
 
 Vite fits a static frontend backed by a separate Fastify API and shares its configuration model with Vitest. Railway PostgreSQL keeps the database alongside the API on a private network. Standard PostgreSQL supplies the persistence this application needs.
+
+Tailwind CSS v4 runs through `@tailwindcss/vite` in the frontend build. The project resets the framework's default color and radius namespaces and its box, inset, drop, and text shadow namespaces, then defines approved semantic tokens in `frontend/src/styles.css`, aligned with the root `DESIGN.md`. It imports Tailwind's theme and utility layers without Preflight so the integration does not reset the existing global element styles. Frontend conformance tests reject literal color, radius, or shadow values outside the theme and reject default or arbitrary utilities for those properties.
 
 ## 3. Repository boundaries
 
