@@ -46,7 +46,7 @@ export function LoginPage() {
     return (
       <div className="account-workspace-page">
         <WorkspaceHeader activePage="account" />
-        <main className="account-main">
+        <main className="account-main" id="account-main" tabIndex={-1}>
           <header className="account-heading">
             <h1>Your account</h1>
             <p>Account details and access.</p>

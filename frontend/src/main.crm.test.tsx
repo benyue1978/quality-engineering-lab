@@ -50,8 +50,11 @@ async function renderApplication(path: string) {
 
 function mockCrmApi({
   failList = false,
+  failCompanyPage = false,
+  failCompanyRefresh = false,
   listResponses = [],
   contactPostResponse,
+  contactRefreshResponse,
   includeSecondCompany = false,
   companyPostFailures = 0,
   contactPostFailures = 0,
@@ -64,8 +67,11 @@ function mockCrmApi({
   initialContacts = [],
 }: {
   failList?: boolean
+  failCompanyPage?: boolean
+  failCompanyRefresh?: boolean
   listResponses?: Array<Response | Promise<Response>>
   contactPostResponse?: Promise<Response>
+  contactRefreshResponse?: Promise<Response>
   includeSecondCompany?: boolean
   companyPostFailures?: number
   contactPostFailures?: number
@@ -97,6 +103,7 @@ function mockCrmApi({
   let listRequestIndex = 0
   let companyPostCount = 0
   let contactPostCount = 0
+  let contactRefreshResponseUsed = false
 
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
@@ -118,6 +125,8 @@ function mockCrmApi({
       return Response.json({ company: created }, { status: 201 })
     }
     if (routePath === '/api/companies') {
+      if (failCompanyRefresh && companyPostCount > 0) return Response.json({ error: 'Unavailable' }, { status: 500 })
+      if (failCompanyPage && requestUrl.searchParams.has('cursor')) return Response.json({ error: 'Unavailable' }, { status: 500 })
       const configuredResponse = listResponses[listRequestIndex]
       listRequestIndex += 1
       if (configuredResponse) return await configuredResponse
@@ -158,6 +167,10 @@ function mockCrmApi({
     }
     const companyDetailPath = routePath.match(/^\/api\/companies\/([^/]+)$/)
     if (companyDetailPath) {
+      if (contactRefreshResponse && contactPostCount > 0 && !contactRefreshResponseUsed) {
+        contactRefreshResponseUsed = true
+        return await contactRefreshResponse
+      }
       if (failContactRefresh && contactPostCount > 0) {
         return Response.json({ error: 'Service Unavailable' }, { status: 503 })
       }
@@ -211,6 +224,22 @@ test('lists and creates a company through the authenticated UI with a CSRF token
     Boolean(new Headers(init.headers).get('Idempotency-Key')?.match(/^[0-9a-f-]{36}$/iu)) &&
     JSON.parse(String(init.body)).name === 'Redwood Research Group',
   )).toBe(true))
+})
+
+test('uses the session status in the administrator page title while authorization is unresolved', async () => {
+  const session = deferred<Response>()
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (input === '/api/setup/status') return Response.json({ required: false })
+    if (input === '/api/auth/me') return session.promise
+    throw new Error(`Unexpected request: ${String(input)}`)
+  }))
+
+  await renderApplication('/admin/users')
+  await waitFor(() => expect(document.title).toBe('Checking your session | Quality Engineering Lab'))
+
+  session.resolve(Response.json({ error: 'Unavailable' }, { status: 503 }))
+  await waitFor(() => expect(document.title).toBe('Session unavailable | Quality Engineering Lab'))
+  expect((await screen.findByRole('alert')).textContent).toBe('Your session could not be checked.')
 })
 
 test('focuses the company name field when its value contains only spaces', async () => {
@@ -379,6 +408,25 @@ test('keeps the company list unavailable if the refresh after create also fails'
   expect(screen.queryByText('No companies yet. Add the first one above.')).toBeNull()
 })
 
+test('clears a stale pagination error when a create refresh starts', async () => {
+  mockCrmApi({
+    failCompanyPage: true,
+    failCompanyRefresh: true,
+    includeSecondCompany: true,
+    companyPageSize: 1,
+  })
+  await renderApplication('/companies')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more companies' }))
+  expect(await screen.findByText('More companies could not be loaded. Select Load more companies to continue.')).toBeDefined()
+
+  fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Redwood Research Group' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create company' }))
+
+  expect(await screen.findByText('Company was saved, but the company list could not be refreshed. Reload to see the latest records.')).toBeDefined()
+  expect(screen.queryByText('More companies could not be loaded. Select Load more companies to continue.')).toBeNull()
+})
+
 test('shows company contacts and adds one through the nested detail route', async () => {
   const { calls } = mockCrmApi()
   await renderApplication(`/companies/${companyId}`)
@@ -441,7 +489,7 @@ test('shows a recovery link instead of an empty contacts list when company loadi
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toBe("We couldn't load this company. Refresh the page or return to Companies.")
   expect(screen.getByRole('link', { name: 'Back to companies' })).toBeDefined()
-  expect(screen.queryByText('No contacts yet.')).toBeNull()
+  expect(screen.queryByText('No contacts yet. Add the first contact above.')).toBeNull()
 })
 
 test('focuses the contact name field when its value contains only spaces', async () => {
@@ -524,6 +572,41 @@ test('keeps contacts in name-and-ID order after adding a contact', async () => {
   expect(createCall).toBeDefined()
 })
 
+test('shows a created contact separately until bounded pagination reaches its API position', async () => {
+  const initialContacts = Array.from({ length: 51 }, (_, index) => ({
+    ...contact,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name: `Contact ${String(index).padStart(3, '0')}`,
+    email: '',
+  }))
+  const { calls } = mockCrmApi({ initialContacts, contactPageSize: 50 })
+  await renderApplication(`/companies/${companyId}`)
+
+  expect(await screen.findByText('Contact 000')).toBeDefined()
+  const detailRequestsBeforeCreate = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method).length
+  fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Zzz Recently Added' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  expect(screen.getByText('Zzz Recently Added')).toBeDefined()
+  expect((screen.getByLabelText('Contact name') as HTMLInputElement).disabled).toBe(false)
+  expect((screen.getByLabelText('Email (optional)') as HTMLInputElement).disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'Add contact' }).hasAttribute('disabled')).toBe(false)
+  expect(calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method)).toHaveLength(detailRequestsBeforeCreate + 1)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+
+  const contactsRegion = screen.getByRole('region', { name: 'Contacts' })
+  await within(contactsRegion).findByText('Zzz Recently Added')
+  expect(screen.queryByRole('heading', { name: 'Recently added' })).toBeNull()
+  const contactRows = within(contactsRegion).getAllByRole('listitem')
+  expect(contactRows.slice(-3).map((row) => row.textContent)).toEqual([
+    'Contact 049',
+    'Contact 050',
+    'Zzz Recently Added',
+  ])
+})
+
 test('keeps the API collation when a new contact changes mixed-case ordering', async () => {
   const { calls } = mockCrmApi({
     initialContacts: [
@@ -561,6 +644,42 @@ test('reports when a contact is added but its list cannot be refreshed', async (
     .toBeNull()
 })
 
+test('re-enables the contact form while the post-save refresh is still pending', async () => {
+  const pendingRefresh = deferred<Response>()
+  const initialContacts = Array.from({ length: 51 }, (_, index) => ({
+    ...contact,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name: `Contact ${String(index).padStart(3, '0')}`,
+    email: '',
+  }))
+  mockCrmApi({ contactRefreshResponse: pendingRefresh.promise, initialContacts, contactPageSize: 50 })
+  await renderApplication(`/companies/${companyId}`)
+
+  fireEvent.change(await screen.findByLabelText('Contact name'), { target: { value: 'Ari Rowan' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  expect(screen.getByText('Ari Rowan')).toBeDefined()
+  expect((screen.getByLabelText('Contact name') as HTMLInputElement).disabled).toBe(false)
+  expect((screen.getByLabelText('Email (optional)') as HTMLInputElement).disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'Add contact' }).hasAttribute('disabled')).toBe(false)
+  expect((screen.getByRole('button', { name: 'Refreshing contacts…' }) as HTMLButtonElement).disabled).toBe(true)
+
+  await act(async () => {
+    pendingRefresh.resolve(Response.json({
+      company: { id: companyId, name: 'Northstar Fieldworks', createdAt: companyTimestamp, updatedAt: companyTimestamp },
+      contacts: [
+        { ...contact, id: 'd9b57bd3-f144-4e58-87d2-50edc9f2b5d0', name: 'Ari Rowan', email: '' },
+        ...initialContacts.slice(0, 49),
+      ],
+      nextCursor: '50',
+    }))
+    await pendingRefresh.promise
+  })
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Recently added' })).toBeNull())
+  expect(within(screen.getByRole('region', { name: 'Contacts' })).getByText('Ari Rowan')).toBeDefined()
+})
+
 test('keeps contact order after adding a contact and loading later pages', async () => {
   mockCrmApi({
     initialContacts: [
@@ -574,6 +693,10 @@ test('keeps contact order after adding a contact and loading later pages', async
   expect(await screen.findByText('Ari Rowan')).toBeDefined()
   fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Maya Chen' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  expect(await screen.findByText('Maya Chen')).toBeDefined()
+  expect(screen.queryByText('Zoe Park')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
   expect(await screen.findByText('Maya Chen')).toBeDefined()
   expect(screen.queryByText('Zoe Park')).toBeNull()
 
@@ -615,7 +738,7 @@ test('keeps contact and pagination errors independent', async () => {
   mockCrmApi({
     initialContacts: [{ ...contact, name: 'Ari Rowan' }, secondContact],
     contactPageSize: 1,
-    failContactPage: true,
+    failContactRefresh: true,
     contactPostFailures: 1,
   })
   await renderApplication(`/companies/${companyId}`)

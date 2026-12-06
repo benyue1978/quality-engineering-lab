@@ -19,6 +19,18 @@ function readTsxFiles(directory: string): Array<{ path: string; source: string }
   })
 }
 
+function findTokenDeclarationViolations(source: string) {
+  const declarations = Array.from(source.matchAll(/(?:^|[;{}])\s*(border-radius|border-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end)-radius|box-shadow)\s*:\s*([^;{}]+)/gim))
+
+  return declarations.flatMap(([, property, rawValue]) => {
+    const value = rawValue.trim()
+    const tokenPattern = property === 'box-shadow' ? /^var\(\s*(--shadow-[\w-]+)\s*\)$/ : /^var\(\s*(--radius-[\w-]+)\s*\)$/
+    const token = value.match(tokenPattern)?.[1]
+    const declaredToken = token && themeBlock?.match(new RegExp(`(?:^|\\n)\\s*${token}:`))
+    return declaredToken ? [] : [`${property}: ${value}`]
+  })
+}
+
 test('resets Tailwind color, radius, and shadow defaults', () => {
   expect(themeBlock, 'styles.css must have one static Tailwind theme block').toBeDefined()
   expect(Array.from(stylesheet.matchAll(/@theme\s+static\s*\{/g))).toHaveLength(1)
@@ -61,18 +73,45 @@ test('keeps literal colors, radii, and shadows inside the theme block', () => {
 
   expect(componentStyles).not.toMatch(/#[\da-fA-F]{3,8}\b/)
   expect(componentStyles).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch)\s*\(/i)
-  expect(componentStyles).not.toMatch(/^\s*border-radius\s*:(?!\s*var\(--radius-)/m)
-  expect(componentStyles).not.toMatch(/^\s*box-shadow\s*:(?!\s*var\(--shadow-)/m)
+  expect(findTokenDeclarationViolations(componentStyles)).toEqual([])
   expect(componentStyles).not.toMatch(/^\s*(?:text-shadow|-webkit-box-shadow)\s*:/m)
   expect(componentStyles).not.toMatch(/\bdrop-shadow\s*\(/i)
 })
 
+test('rejects mixed or literal radius and shadow declarations in every layout', () => {
+  const forbiddenDeclarations = [
+    '.card { border-radius: var(--radius-control) 2px; }',
+    '.card { border-radius: 4px; }',
+    '.card { border-top-left-radius: 4px; }',
+    '.card { border-radius: var(--radius-unknown); }',
+    '.card { box-shadow: var(--shadow-overlay), 0 0 2px black; }',
+    '.card { box-shadow: var(--shadow-overlay) 0 0 2px black; }',
+    '.card { box-shadow: var(--shadow-unknown); }',
+    '.card { border-radius:\n  4px; }',
+  ]
+  const approvedDeclarations = [
+    '.card { border-radius: var(--radius-control); }',
+    '.card { border-top-left-radius: var(--radius-control); }',
+    '.card { box-shadow: var(--shadow-overlay); }',
+    '.card {\n  border-radius: var(--radius-control);\n}',
+  ]
+
+  for (const declaration of forbiddenDeclarations) {
+    expect(findTokenDeclarationViolations(declaration), declaration).not.toEqual([])
+  }
+  for (const declaration of approvedDeclarations) {
+    expect(findTokenDeclarationViolations(declaration), declaration).toEqual([])
+  }
+})
+
 test('does not use default or arbitrary Tailwind color, radius, or shadow utilities', () => {
   const defaultColors = '(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}'
-  const colorUtilities = `(?:bg|text|border|outline|ring|fill|stroke|decoration|accent|caret|placeholder|divide|shadow|inset-shadow|drop-shadow|text-shadow)-(?:${defaultColors}|(?:black|white|transparent|current))`
+  const borderUtilities = 'border(?:-(?:[xytrblse]))?'
+  const roundedUtilities = 'rounded(?:-(?:[trbl]|[trbl]{2}|[se]|[se]{2}))?'
+  const colorUtilities = `(?:bg|text|${borderUtilities}|outline|ring|fill|stroke|decoration|accent|caret|placeholder|divide|shadow|inset-shadow|drop-shadow|text-shadow)-(?:${defaultColors}|(?:black|white|transparent|current))`
   const shadowUtilities = '(?:shadow|inset-shadow|drop-shadow|text-shadow)(?:-(?:none|2?xs|sm|md|lg|xl|2xl|inner))?'
-  const radiusUtilities = 'rounded(?:-(?:none|xs|sm|md|lg|xl|[2-5]?xl|full))?'
-  const arbitraryUtilities = '(?:bg|text|border|outline|ring|fill|stroke|decoration|accent|caret|placeholder|divide|rounded|shadow|inset-shadow|drop-shadow|text-shadow)-(?:\\[[^\\]]+\\]|\\(--[^)]+\\))'
+  const radiusUtilities = `${roundedUtilities}(?:-(?:none|xs|sm|md|lg|xl|[2-5]?xl|full))?`
+  const arbitraryUtilities = `(?:bg|text|${borderUtilities}|outline|ring|fill|stroke|decoration|accent|caret|placeholder|divide|${roundedUtilities}|shadow|inset-shadow|drop-shadow|text-shadow)-(?:\\[[^\\]]+\\]|\\(--[^)]+\\))`
   const disallowedUtility = new RegExp(`\\b(?:(?:${colorUtilities}|${shadowUtilities}|${radiusUtilities})(?![\\w-])|${arbitraryUtilities})`)
   const forbiddenExamples = [
     ['bg', 'red', '500'].join('-'),
@@ -84,11 +123,17 @@ test('does not use default or arbitrary Tailwind color, radius, or shadow utilit
     ['text', 'shadow', 'lg'].join('-'),
     ['bg', '[#006C66]'].join('-'),
     ['rounded', '(--radius-control)'].join('-'),
+    ['border-t', 'red', '500'].join('-'),
+    ['border-l', '[#006C66]'].join('-'),
+    ['rounded-t', 'lg'].join('-'),
+    ['rounded-tr', '[12px]'].join('-'),
   ]
   const approvedExamples = [
     ['bg', 'brand'].join('-'),
     ['text', 'ink', 'muted'].join('-'),
     ['rounded', 'control'].join('-'),
+    ['rounded-t', 'control'].join('-'),
+    ['border-t', 'brand'].join('-'),
     ['shadow', 'overlay'].join('-'),
   ]
 

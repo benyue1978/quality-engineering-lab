@@ -96,10 +96,12 @@ Keep `/health` public and preserve its single `/api/health` request. Use a compa
 
 ## Implementation and visual review
 
-- The shared workspace header is used by Companies, company detail, signed-in account, and Manage users. Route-specific browser titles now identify sign-in, account, setup, company list/detail, administration, and health.
+- The shared workspace header is used by Companies, company detail, signed-in account, and Manage users. Its skip link targets each route's main content. Route-specific browser titles identify sign-in, account, setup, company list/detail, administration, and health; the admin title follows session-checking and unavailable states.
 - The admin table retains semantic table markup and uses mobile field labels with grouped identity and action content. Desktop and mobile review found no horizontal page overflow.
+- When the user list cannot load, the error replaces the list state; the page does not show a zero count or an empty-state message.
 - Playwright used isolated, deterministic records (`QA Admin`, `QA Member`, and `example.test` addresses). The run reported no JavaScript errors, unexpected API requests, or unexpected console errors; the signed-out session fixture intentionally returns HTTP 401 from `/api/auth/me`.
 - Overview screenshots: `artifacts/ui-review/desktop-overview.png` and `artifacts/ui-review/mobile-overview.png`.
 - New page screenshots: `artifacts/ui-review/login-{desktop,mobile}.png`, `account-{desktop,mobile}.png`, `setup-{desktop,mobile}.png`, `admin-users-{desktop,mobile}.png`, and `health-{desktop,mobile}.png`.
+- Admin list-load error screenshots: `artifacts/ui-review/admin-users-load-error-{desktop,mobile}.png`.
 - Administrator form screenshots: `artifacts/ui-review/admin-users-form-{desktop,mobile}.png`, with full-page captures at `admin-users-form-{desktop,mobile}-full.png`.
-- Verification: `pnpm --filter @lab/frontend test` (59 tests across 6 files), `pnpm --filter @lab/frontend typecheck`, `pnpm --filter @lab/frontend build`, `pnpm lint`, and `git diff --check` all pass.
+- Verification: `pnpm --filter @lab/frontend test` (64 tests across 6 files), `pnpm typecheck`, `pnpm --filter @lab/frontend build`, `pnpm lint`, and `git diff --check` all pass.

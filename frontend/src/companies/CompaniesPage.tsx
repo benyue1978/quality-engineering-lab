@@ -37,6 +37,7 @@ export function CompaniesPage() {
     loadingMoreRef.current = false
     setLoadingMore(false)
     setLoading(true)
+    setPaginationError(null)
     try {
       const result = await listCompanies()
       if (requestVersion === listRequestVersion.current) {
@@ -127,7 +128,6 @@ export function CompaniesPage() {
 
   return (
     <div className="crm-page companies-page">
-      <a className="companies-skip-link" href="#companies-main">Skip to main content</a>
       <WorkspaceHeader activePage="companies" />
 
       <main className="companies-main" id="companies-main" tabIndex={-1}>

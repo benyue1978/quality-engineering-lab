@@ -103,6 +103,8 @@ test('lists users with created and updated timestamps and no credential fields',
   const { container } = renderPage()
 
   expect(await screen.findByRole('heading', { name: 'Manage users' })).toBeDefined()
+  expect(screen.getByRole('main').id).toBe('admin-users-main')
+  expect(screen.getByRole('link', { name: 'Skip to main content' }).getAttribute('href')).toBe('#admin-users-main')
   expect(await screen.findByText('Managed User')).toBeDefined()
   expect(screen.getByRole('columnheader', { name: 'Created' })).toBeDefined()
   expect(screen.getByRole('columnheader', { name: 'Updated' })).toBeDefined()
@@ -176,6 +178,8 @@ test('denies direct access to non-administrators and reports load failures', asy
   renderPage()
   expect((await screen.findByRole('alert')).textContent)
     .toBe('Users could not be loaded. Refresh the page to reload the user list.')
+  expect(screen.queryByText('0 accounts')).toBeNull()
+  expect(screen.queryByText('No accounts yet. Create the first user to get started.')).toBeNull()
   expect(screen.queryByRole('button', { name: /try again|retry/iu })).toBeNull()
 })
 
@@ -217,5 +221,6 @@ test('explains a failed status change without changing the displayed account sta
 
   expect((await screen.findByRole('alert')).textContent)
     .toBe('User status could not be changed. Refresh the user list to confirm the current status.')
-  expect(screen.getByRole('row', { name: /managed@example\.test/iu }).textContent).toContain('active')
+  const statusCell = within(screen.getByRole('row', { name: /managed@example\.test/iu })).getByRole('cell', { name: 'active' })
+  expect(statusCell.textContent).toBe('active')
 })

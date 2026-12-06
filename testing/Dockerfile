@@ -5,6 +5,7 @@ COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 RUN npm install --global pnpm@10.34.9
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY DESIGN.md ./
 COPY frontend/package.json frontend/
 COPY backend/package.json backend/
 COPY database/package.json database/

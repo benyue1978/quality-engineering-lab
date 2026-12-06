@@ -105,6 +105,7 @@ Do not change the backend or API schema. Keep implementation and tests in the fr
 | Primary action | `Add contact` |
 | Pending create | `Adding contact…` |
 | List heading | `Contacts` |
+| Newly saved contact outside the loaded list | Show the saved name and email in a temporary `Recently added` section above the ordered contacts |
 | Contact row | Actual name and, when present, actual email from the API |
 | Initial loading | `Loading company…` |
 | Empty contacts | `No contacts yet. Add the first contact above.` |
@@ -122,8 +123,9 @@ Do not add a generic `Retry` or `Try again` button or copy. Keep repeat submissi
 After approval of this proposal:
 
 - Implement only the approved company detail and contacts page; preserve existing authentication and API contracts.
-- Keep the single-column order: company heading, add-contact form, then contacts list.
-- Preserve the required name, optional email, CSRF and idempotency behavior, contact pagination, and existing API sort order (`name`, then ID). After creation, refresh the currently visible contact window from the API so the database collation remains authoritative.
+- Keep the single-column order: company heading, add-contact form, optional `Recently added` section, then contacts list.
+- Preserve the required name, optional email, CSRF and idempotency behavior, contact pagination, and existing API sort order (`name`, then ID). After creation, refresh at most two API pages to retain the currently visible contact window. Keep a newly saved contact in `Recently added` until a page returns it; then move it into the API-ordered list.
+- Re-enable the form as soon as the save succeeds. Prevent load-more pagination from changing the contact window or cursor while the bounded post-save refresh owns it. Stop any remaining sequential refresh reads after the page unmounts.
 - Keep form validation separate from pagination and detail-load errors. Describe field validation for assistive technology, focus the name field on whitespace-only input, and use the native email type for format checking.
 - Keep the contacts list out of the empty state when company data failed to load. Show a clear recovery instruction and a link back to Companies.
 - Cover loading, populated, empty, detail error, contact validation, pending/save success/save failure, pagination, and duplicate-response behavior in frontend tests.
@@ -140,11 +142,13 @@ The API client currently represents unsuccessful detail requests as a generic fa
 
 - Desktop populated page: `artifacts/ui-review/company-detail-desktop.png` at 1440×900.
 - Mobile populated page: `artifacts/ui-review/company-detail-mobile.png` at 390×844; measured document width was 390px, with no horizontal overflow and a 48px primary action.
+- Post-save state with a contact outside the first API page: `artifacts/ui-review/company-detail-recently-added-desktop.png` at 1440×900 and `artifacts/ui-review/company-detail-recently-added-mobile.png` at 390×844.
 - Empty, contact-save error, and pagination error states: `artifacts/ui-review/company-detail-empty.png`, `artifacts/ui-review/company-detail-save-error.png`, and `artifacts/ui-review/company-detail-pagination-error.png`.
 - Browser checks used deterministic QA fixtures only, including a 200-character name and 254-character email. The skip link received the first keyboard focus and became visible; pagination loaded the next page; failed pagination kept the existing rows and normal load action.
 - A 60-contact mobile fixture confirmed rows after the first 50 use native `content-visibility: auto`; the measured document width stayed at 390px and the last row rendered when scrolled into view.
-- After review, new contacts are placed by refreshing enough API pages to retain the previously visible contacts and include the created contact. This preserves database collation for mixed-case and locale-sensitive names. If refresh fails, the saved contact is appended temporarily, the existing pagination error stays visible, and separate copy directs the user to refresh the page.
+- After review, the save request and list refresh have separate pending states. The form is available as soon as the save succeeds. A foreground refresh reads no more than two API pages and only replaces the current list when it retains every previously visible contact. A contact outside those pages appears in `Recently added`; load-more paging moves it into the API-ordered list once the returned page includes it. This keeps database collation authoritative without scanning an entire directory.
+- Contact refresh and pagination share cursor ownership. Pagination is disabled during refresh; stale in-flight page responses cannot replace the refreshed cursor. Unmounting stops the sequential refresh loop after its active request finishes. When refresh fails, the saved contact remains visible in `Recently added`, the prior pagination error remains separate, and copy directs the user to refresh the page.
 - Company section headings use the documented 20px size; detail-page spacing values follow the documented 4px scale.
-- Screenshots are local review artifacts under ignored `artifacts/`; they are not committed to Git.
-- Final verification on 2026-12-06: frontend tests 51/51; frontend typecheck, frontend production build, repository lint, and `git diff --check` all exited 0.
+- The desktop and mobile populated screenshots were refreshed during PR review to reflect the documented 4px spacing scale. Sanitized route and error-state screenshots are included in the UI PR under `artifacts/ui-review/`.
+- Verification on 2026-12-06: frontend tests 64/64; full repository typecheck, frontend production build, repository lint, and `git diff --check` passed. `pnpm test:docker` passed, including the test-runner image build and unit suites (with root `DESIGN.md` available), database integration, setup, health, admin, auth, CRM API/browser, outage, and blocked-startup checks. Two stale CRM browser selectors were updated to match the shared navigation and optional-email label.
 - The Impeccable detector reported two global `Instrument Serif` warnings in non-detail styles (`frontend/src/styles.css:74` and `:394`). The approved company detail uses the system sans-serif, so those other-page styles remain outside this change.

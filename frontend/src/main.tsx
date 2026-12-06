@@ -32,7 +32,11 @@ function ApplicationTitle() {
   const { pathname } = useLocation()
   const isAdministrator = state.status === 'signed-in' && state.user.role === 'admin'
   const title = pathname === '/admin/users'
-    ? isAdministrator ? 'Manage users' : 'Access denied'
+    ? state.status === 'checking'
+      ? 'Checking your session'
+      : state.status === 'unavailable'
+        ? 'Session unavailable'
+        : isAdministrator ? 'Manage users' : 'Access denied'
     : pathname === '/companies'
       ? 'Companies'
       : pathname.startsWith('/companies/')

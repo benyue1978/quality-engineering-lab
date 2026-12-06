@@ -3,16 +3,31 @@ import { Link, useParams } from 'react-router'
 
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { createContact, createIdempotencyKey, getCompany } from './companies-api'
-import type { CompanyDetail } from './companies-api'
+import type { CompanyDetail, Contact } from './companies-api'
 
-async function loadContactWindow(companyId: string, minimumCount: number, targetContactId: string): Promise<CompanyDetail> {
+const CONTACT_REFRESH_MAX_PAGES = 2
+
+async function loadContactWindow(
+  companyId: string,
+  visibleContacts: Contact[],
+  isCurrent: () => boolean,
+): Promise<{ detail: CompanyDetail; preservesVisibleContacts: boolean }> {
   const firstPage = await getCompany(companyId)
   const contacts = [...firstPage.contacts]
   const contactIds = new Set(contacts.map(({ id }) => id))
+  const visibleIds = new Set(visibleContacts.map(({ id }) => id))
   let page = firstPage
+  let pagesRead = 1
 
-  while ((contacts.length < minimumCount || !contactIds.has(targetContactId)) && page.nextCursor) {
+  while (
+    visibleIds.size > 0 &&
+    !Array.from(visibleIds).every((id) => contactIds.has(id)) &&
+    page.nextCursor &&
+    pagesRead < CONTACT_REFRESH_MAX_PAGES &&
+    isCurrent()
+  ) {
     page = await getCompany(companyId, { cursor: page.nextCursor })
+    pagesRead += 1
     for (const contact of page.contacts) {
       if (!contactIds.has(contact.id)) {
         contactIds.add(contact.id)
@@ -21,8 +36,10 @@ async function loadContactWindow(companyId: string, minimumCount: number, target
     }
   }
 
-  if (!contactIds.has(targetContactId)) throw new Error('The added contact is missing from the refreshed list')
-  return { ...firstPage, contacts, nextCursor: page.nextCursor }
+  return {
+    detail: { ...firstPage, contacts, nextCursor: page.nextCursor },
+    preservesVisibleContacts: Array.from(visibleIds).every((id) => contactIds.has(id)),
+  }
 }
 
 export function CompanyDetailPage() {
@@ -36,7 +53,9 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [refreshingContacts, setRefreshingContacts] = useState(false)
   const [pending, setPending] = useState(false)
+  const [recentlyAdded, setRecentlyAdded] = useState<Contact[]>([])
   const [detailError, setDetailError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [nameError, setNameError] = useState<string | null>(null)
@@ -44,6 +63,11 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
   const [contactRefreshError, setContactRefreshError] = useState<string | null>(null)
   const detailRef = useRef<CompanyDetail | null>(null)
   const detailGenerationRef = useRef(0)
+  const paginationRequestRef = useRef(0)
+  const isMountedRef = useRef(true)
+  const refreshingContactsRef = useRef(false)
+  const contactRefreshQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const recentlyAddedRef = useRef<Contact[]>([])
   const contactNameInputRef = useRef<HTMLInputElement>(null)
   const createAttempt = useRef<{
     companyId: string
@@ -52,6 +76,29 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     idempotencyKey: string
   } | null>(null)
   const loadingMoreRef = useRef(false)
+
+  function addRecentlyAdded(contact: Contact) {
+    if (recentlyAddedRef.current.some(({ id }) => id === contact.id)) return
+    const updated = [...recentlyAddedRef.current, contact]
+    recentlyAddedRef.current = updated
+    setRecentlyAdded(updated)
+  }
+
+  function removeRecentlyAdded(contacts: Contact[]) {
+    const visibleIds = new Set(contacts.map(({ id }) => id))
+    const updated = recentlyAddedRef.current.filter(({ id }) => !visibleIds.has(id))
+    recentlyAddedRef.current = updated
+    setRecentlyAdded(updated)
+  }
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      detailGenerationRef.current += 1
+      paginationRequestRef.current += 1
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -83,15 +130,16 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
 
   async function loadMoreContacts() {
     const currentDetail = detailRef.current
-    if (!companyId || !currentDetail?.nextCursor || loadingMoreRef.current) return
+    if (!companyId || !currentDetail?.nextCursor || loadingMoreRef.current || refreshingContactsRef.current) return
     const cursor = currentDetail.nextCursor
     const generation = detailGenerationRef.current
+    const request = ++paginationRequestRef.current
     loadingMoreRef.current = true
     setPaginationError(null)
     setLoadingMore(true)
     try {
       const nextPage = await getCompany(companyId, { cursor })
-      if (generation !== detailGenerationRef.current) return
+      if (!isMountedRef.current || generation !== detailGenerationRef.current) return
       const current = detailRef.current
       if (!current || current.company.id !== nextPage.company.id) return
       const existingIds = new Set(current.contacts.map(({ id }) => id))
@@ -102,14 +150,57 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
       }
       detailRef.current = updated
       setDetail(updated)
+      removeRecentlyAdded(nextPage.contacts)
     } catch {
-      if (generation === detailGenerationRef.current) {
+      if (isMountedRef.current && generation === detailGenerationRef.current) {
         setPaginationError('More contacts could not be loaded. Select Load more contacts to continue.')
       }
     } finally {
-      loadingMoreRef.current = false
-      setLoadingMore(false)
+      if (request === paginationRequestRef.current) {
+        loadingMoreRef.current = false
+        if (isMountedRef.current) setLoadingMore(false)
+      }
     }
+  }
+
+  function refreshContactsAfterCreate() {
+    if (!companyId) return
+    const generation = ++detailGenerationRef.current
+    paginationRequestRef.current += 1
+    loadingMoreRef.current = false
+    setLoadingMore(false)
+    refreshingContactsRef.current = true
+    setRefreshingContacts(true)
+    setContactRefreshError(null)
+
+    const isCurrent = () => isMountedRef.current && generation === detailGenerationRef.current
+    const refresh = contactRefreshQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (!isCurrent()) return
+        const current = detailRef.current
+        if (!current || current.company.id !== companyId) return
+        const result = await loadContactWindow(companyId, current.contacts, isCurrent)
+        if (!isCurrent()) return
+        if (!result.preservesVisibleContacts) return
+
+        detailRef.current = result.detail
+        setDetail(result.detail)
+        setPaginationError(null)
+        removeRecentlyAdded(result.detail.contacts)
+      })
+      .catch(() => {
+        if (isCurrent()) {
+          setContactRefreshError('Contact added, but the contacts could not be refreshed. Refresh the page to see the latest list.')
+        }
+      })
+      .finally(() => {
+        if (isCurrent()) {
+          refreshingContactsRef.current = false
+          setRefreshingContacts(false)
+        }
+      })
+    contactRefreshQueueRef.current = refresh
   }
 
   async function submitContact(event: React.FormEvent<HTMLFormElement>) {
@@ -137,41 +228,24 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
         name: normalizedName,
         ...(normalizedEmail && { email: normalizedEmail }),
       }, idempotencyKey)
+      if (!isMountedRef.current) return
       createAttempt.current = null
       setContactName('')
       setEmail('')
       setNameError(null)
       const currentDetail = detailRef.current
-      const contactAlreadyVisible = currentDetail?.contacts.some(({ id }) => id === contact.id) ?? false
-      const targetCount = (currentDetail?.contacts.length ?? 0) + (contactAlreadyVisible ? 0 : 1)
-      const generation = ++detailGenerationRef.current
-      try {
-        const refreshed = await loadContactWindow(companyId, Math.max(1, targetCount), contact.id)
-        if (generation !== detailGenerationRef.current) return
-        detailRef.current = refreshed
-        setDetail(refreshed)
-        setPaginationError(null)
-        setContactRefreshError(null)
-      } catch {
-        if (generation !== detailGenerationRef.current) return
-        const current = detailRef.current
-        if (current && !current.contacts.some(({ id }) => id === contact.id)) {
-          const updated = { ...current, contacts: [...current.contacts, contact] }
-          detailRef.current = updated
-          setDetail(updated)
-        }
-        setContactRefreshError('Contact added, but the contacts could not be refreshed. Refresh the page to see the latest list.')
-      }
-    } catch {
-      setFormError('Contact could not be added. Check your connection and the contact details.')
-    } finally {
+      if (currentDetail && !currentDetail.contacts.some(({ id }) => id === contact.id)) addRecentlyAdded(contact)
       setPending(false)
+      refreshContactsAfterCreate()
+    } catch {
+      if (isMountedRef.current) setFormError('Contact could not be added. Check your connection and the contact details.')
+    } finally {
+      if (isMountedRef.current) setPending(false)
     }
   }
 
   return (
     <div className="crm-page company-detail-page">
-      <a className="companies-skip-link" href="#company-detail-main">Skip to main content</a>
       <WorkspaceHeader activePage="company-detail" />
 
       <main className="company-detail-main" id="company-detail-main" tabIndex={-1}>
@@ -242,6 +316,22 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
               </form>
             </section>
 
+            {recentlyAdded.length > 0 && (
+              <section className="company-detail-section" aria-labelledby="recently-added-title">
+                <div className="company-section-heading">
+                  <h2 id="recently-added-title">Recently added</h2>
+                </div>
+                <ul className="company-contact-list" aria-live="polite">
+                  {recentlyAdded.map((recentContact) => (
+                    <li className="company-contact-row" key={recentContact.id}>
+                      <span className="company-contact-name">{recentContact.name}</span>
+                      {recentContact.email && <span className="company-contact-email">{recentContact.email}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section className="company-detail-section" aria-labelledby="contact-list-title">
               <div className="company-section-heading">
                 <h2 id="contact-list-title">Contacts</h2>
@@ -255,10 +345,10 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
                     </li>
                   ))}
                 </ul>
-              ) : <p className="crm-empty">No contacts yet. Add the first contact above.</p>}
+              ) : recentlyAdded.length === 0 ? <p className="crm-empty">No contacts yet. Add the first contact above.</p> : null}
               {detail.nextCursor && (
-                <button className="auth-button auth-button-secondary" type="button" disabled={loadingMore} onClick={() => void loadMoreContacts()}>
-                  {loadingMore ? 'Loading…' : 'Load more contacts'}
+                <button className="auth-button auth-button-secondary" type="button" disabled={loadingMore || refreshingContacts} onClick={() => void loadMoreContacts()}>
+                  {loadingMore ? 'Loading…' : refreshingContacts ? 'Refreshing contacts…' : 'Load more contacts'}
                 </button>
               )}
               {paginationError && (

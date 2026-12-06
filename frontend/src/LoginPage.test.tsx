@@ -133,6 +133,8 @@ test('shows the authenticated user after successful sign-in', async () => {
 
   expect(await screen.findByRole('heading', { name: 'Your account' })).toBeDefined()
   expect(screen.getByText(demoUser.email)).toBeDefined()
+  expect(screen.getByRole('main').id).toBe('account-main')
+  expect(screen.getByRole('link', { name: 'Skip to main content' }).getAttribute('href')).toBe('#account-main')
   expect(fetchApi).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
     method: 'POST',
     credentials: 'same-origin',

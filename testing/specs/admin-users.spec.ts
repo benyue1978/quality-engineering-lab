@@ -75,7 +75,7 @@ test('manages user accounts from the same-origin admin UI', { tag: ['@credential
   await expectBrowserCondition(() => page.getByLabel('Email').isVisible(), 'The sign-in form is visible after signing out.');
   await signIn(page, regular.email, regular.password);
   await expectBrowserCondition(
-    () => page.getByRole('heading', { name: 'You are signed in' }).isVisible(),
+    () => page.getByRole('heading', { name: 'Your account' }).isVisible(),
     'The regular user is signed in.',
   );
   await expectBrowserCondition(async () => (await manageUsersLink.count()) === 0, 'The regular user has no management link.');

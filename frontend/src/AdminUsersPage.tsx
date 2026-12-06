@@ -38,6 +38,7 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [usersLoadError, setUsersLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<FormMode>(null)
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
@@ -50,10 +51,10 @@ export function AdminUsersPage() {
     if (!isAdministrator) return
     let active = true
     setLoading(true)
-    setError(null)
+    setUsersLoadError(null)
     void listManagedUsers()
       .then((result) => { if (active) setUsers(result) })
-      .catch(() => { if (active) setError('Users could not be loaded. Refresh the page to reload the user list.') })
+      .catch(() => { if (active) setUsersLoadError('Users could not be loaded. Refresh the page to reload the user list.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [isAdministrator, revision])
@@ -125,7 +126,7 @@ export function AdminUsersPage() {
   return (
     <div className="admin-workspace-page">
       <WorkspaceHeader activePage="users" />
-      <main className="admin-page">
+      <main className="admin-page" id="admin-users-main" tabIndex={-1}>
         <header className="admin-header">
           <div>
             <p className="auth-eyebrow">Administrator workspace</p>
@@ -135,7 +136,7 @@ export function AdminUsersPage() {
         </header>
 
         <div className="admin-toolbar">
-          <p>{users.length} {users.length === 1 ? 'account' : 'accounts'}</p>
+          {!loading && !usersLoadError && <p>{users.length} {users.length === 1 ? 'account' : 'accounts'}</p>}
           <button className="auth-button" type="button" onClick={beginCreate}>Create user</button>
         </div>
 
@@ -174,7 +175,9 @@ export function AdminUsersPage() {
         )}
 
         <div className="user-table-wrap" aria-live="polite">
-          {loading ? <p className="auth-message" role="status">Loading users…</p> : (
+          {loading ? <p className="auth-message" role="status">Loading users…</p> : usersLoadError ? (
+            <p className="auth-error admin-error" role="alert">{usersLoadError}</p>
+          ) : (
             <table className="user-table">
               <thead>
                 <tr>

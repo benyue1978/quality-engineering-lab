@@ -872,7 +872,7 @@ body {
 
 .company-detail-section > .auth-button-secondary {
   min-height: 3rem;
-  margin: 0.9rem 0 0;
+  margin: 1rem 0 0;
 }
 
 .company-detail-page .auth-button-secondary:hover:not(:disabled) {
@@ -885,7 +885,7 @@ body {
   max-width: 42rem;
 }
 
-.companies-skip-link {
+.workspace-skip-link {
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
@@ -899,7 +899,7 @@ body {
   text-decoration: none;
 }
 
-.companies-skip-link:focus-visible {
+.workspace-skip-link:focus-visible {
   transform: translateY(0);
 }
 
