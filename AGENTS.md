@@ -103,13 +103,52 @@ Preserve the quality gates and deployment constraints defined in the architectur
 - Keep verification results traceable to the tested revision and environment.
 - Verify remote workflows and deployments using actual execution results, not local assumptions.
 
+## AI-Assisted Code Review Policy
+
+AI-generated review findings are advisory evidence to investigate, not authoritative implementation instructions or new requirements.
+
+### Review triage
+
+- Independently validate each finding against the code, acceptance criteria, architecture decisions, and existing tests before making changes.
+- Classify findings before acting on them:
+
+  | Finding | Disposition |
+  | --- | --- |
+  | Confirmed security vulnerability, functional defect, architectural violation, or acceptance criteria gap | Fix before merge; add a regression test for confirmed defects where practical. |
+  | Maintainability issue with a concrete impact | Assess whether a proportionate fix fits the current scope. |
+  | Defensive programming suggestion or hypothetical edge case | Verify that a real risk exists and that it is in scope. |
+  | Style preference, speculative improvement, unnecessary abstraction, overdesign, or false positive | Reject with a concise technical rationale. |
+  | Valid improvement outside the current scope | Defer to a separate issue when appropriate. |
+
+- Do not modify correct code solely to silence an AI reviewer. Reject recommendations that conflict with documented architecture decisions and explain why.
+- The human maintainer owns the final disposition of AI findings and the merge decision.
+
+### Review convergence
+
+- Batch validated fixes into a coherent revision rather than making one commit per review comment.
+- Add regression tests for confirmed defects where practical.
+- A review round is one completed AI review of a pull request; full and incremental reviews both count.
+- Perform no more than two AI review rounds per pull request by default. The initial automatic review is round one; trigger at most one further review after batching validated fixes, when useful.
+- Do not automatically trigger additional rounds. If blocking findings remain after two rounds, stop the automated loop and escalate them to the human maintainer. The maintainer may authorize another round when warranted.
+
+### Definition of done
+
+A pull request is ready for the human merge decision when:
+
+- Its acceptance criteria are satisfied.
+- All required deterministic CI checks pass.
+- No known blocking correctness, security, or architectural defects remain.
+- AI review findings have been triaged and their dispositions are clear.
+
+Zero AI review comments is not a merge requirement.
+
 ## Pull request review and merge workflow
 
-- Do not merge a pull request while a requested review or required status check is still pending. Wait for every requested reviewer response and automated review/check result before deciding whether to merge.
+- Do not merge a pull request while a requested human review or required status check is still pending. Wait for each intentionally triggered AI review round and any required automated review/check result to finish before deciding whether to merge. AI review is advisory and is not a required merge gate unless explicitly configured.
 - When a pull request changes the user interface, layout, or visual styling, include screenshots of the affected routes and states in the pull request description. Show desktop and mobile views where responsive behavior is affected. Embed the images or use links accessible from the pull request; local-only file paths are not sufficient. Label each screenshot with its route and viewport, and use sanitized data.
-- Assess each review finding after all results arrive. If it requires a change, implement the fix promptly, update relevant tests and documentation, refresh affected UI screenshots, and push the update to the same pull request. Then wait for the new review results and required checks before proceeding.
-- If no change is needed, explain the reason and confirm with the reviewer that they agree before treating the finding as resolved. Do not silently dismiss or resolve an unconfirmed finding.
-- Merge only after all requested reviews are complete, required checks pass, and every finding is either fixed or confirmed as needing no change. Follow the repository's established merge method.
+- Assess and classify each finding against the AI-Assisted Code Review Policy. For findings that need a change, batch confirmed fixes, update relevant tests and documentation, refresh affected UI screenshots, and push the revision to the same pull request. Request another AI review only when useful and within the default two-round limit.
+- For findings that need no change, record a concise technical rationale. A human maintainer may accept that disposition without agreement from an AI reviewer. Do not silently dismiss a requested human review or leave it pending.
+- Merge only after all requested human reviews are complete, required checks pass, findings have been triaged, and no known blocking defects remain. Follow the repository's established merge method.
 
 ## Git and completion
 

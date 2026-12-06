@@ -153,7 +153,7 @@ SELECT has_table_privilege(current_user, 'public.health_check', 'SELECT') AS hea
 
 Repository administrators can reproduce the setup for this public repository with the free offerings.
 
-- Install [CodeRabbit](https://github.com/apps/coderabbitai) for this repository and use its default automatic reviews on pull requests targeting `main`. Keep its feedback advisory by leaving CodeRabbit out of required status checks.
+- Install [CodeRabbit](https://github.com/apps/coderabbitai) for this repository. The checked-in `.coderabbit.yaml` enables an initial automatic review for pull requests targeting `main`, excludes drafts, and disables automatic incremental reviews on each push. Trigger follow-up reviews deliberately after triaging and batching validated fixes. Keep CodeRabbit advisory by leaving it out of required status checks.
 - Install [Socket Security](https://github.com/apps/socket-security) for this repository. On a pull request that changes a supported dependency manifest or lockfile, inspect the Socket pull request alerts check. See [Socket's installation guide](https://docs.socket.dev/docs/socket-for-github-installation).
 - Under repository **Settings → Code security**, enable CodeQL with default setup. GitHub manages the analysis workflow. Inspect the CodeQL results in the pull request checks and findings in the repository Security tab.
 - Secret scanning and push protection are enabled on this repository. Administrators can verify both under **Settings → Code security**. GitHub provides these features for public repositories for free. Private repositories have different licensing requirements. See [GitHub Secret Protection availability](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security).
