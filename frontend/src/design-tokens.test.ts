@@ -77,7 +77,7 @@ function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
       const interpolations = Array.from(value.matchAll(/\$\{([\s\S]*?)\}/g), ([, expression]) => expression)
       const staticValue = value.replace(/\$\{[\s\S]*?\}/g, ' ')
       const dynamicValueHasLiteral = interpolations.some((expression) => {
-        const withoutComparisonStrings = expression.replace(/(===|!==|==|!=)\s*(["'])(?:\\.|[\s\S])*?\2/g, '$1')
+        const withoutComparisonStrings = expression.replace(/(===|!==|==|!=)\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, '$1')
         return hasLiteralColor(withoutComparisonStrings, property, true)
       })
       if (hasLiteralColor(staticValue, property, true) || (quote === '\x60' && dynamicValueHasLiteral)) {
