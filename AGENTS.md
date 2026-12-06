@@ -103,6 +103,14 @@ Preserve the quality gates and deployment constraints defined in the architectur
 - Keep verification results traceable to the tested revision and environment.
 - Verify remote workflows and deployments using actual execution results, not local assumptions.
 
+## Pull request review and merge workflow
+
+- Do not merge a pull request while a requested review or required status check is still pending. Wait for every requested reviewer response and automated review/check result before deciding whether to merge.
+- When a pull request changes the user interface, layout, or visual styling, include screenshots of the affected routes and states in the pull request description. Show desktop and mobile views where responsive behavior is affected. Embed the images or use links accessible from the pull request; local-only file paths are not sufficient. Label each screenshot with its route and viewport, and use sanitized data.
+- Assess each review finding after all results arrive. If it requires a change, implement the fix promptly, update relevant tests and documentation, refresh affected UI screenshots, and push the update to the same pull request. Then wait for the new review results and required checks before proceeding.
+- If no change is needed, explain the reason and confirm with the reviewer that they agree before treating the finding as resolved. Do not silently dismiss or resolve an unconfirmed finding.
+- Merge only after all requested reviews are complete, required checks pass, and every finding is either fixed or confirmed as needing no change. Follow the repository's established merge method.
+
 ## Git and completion
 
 Do not discard unrelated working-tree changes or perform destructive Git operations.
