@@ -114,9 +114,19 @@ test('keeps cursor data private through normal, unmatched, and internally redire
         companyName: companyBoundary.name,
         companyId: companyBoundary.id,
         companyCursor,
+        legacyCompanyCursor: Buffer.from(JSON.stringify({
+          kind: 'companies',
+          id: companyBoundary.id,
+          name: companyBoundary.name,
+        })).toString('base64url'),
         contactName: contactBoundary.name,
         contactId: contactBoundary.id,
         contactCursor,
+        legacyContactCursor: Buffer.from(JSON.stringify({
+          kind: 'contacts',
+          id: contactBoundary.id,
+          name: contactBoundary.name,
+        })).toString('base64url'),
         redirectPath,
         unmatchedPath: `/api/pagination-log-unmatched-${suffix}`,
       }), { mode: 0o644 })

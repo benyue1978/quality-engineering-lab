@@ -29,10 +29,14 @@ export interface CompanyPage {
 }
 
 export class CompaniesApiError extends Error {
-  constructor() {
+  constructor(readonly reason: 'invalid-pagination-cursor' | null = null) {
     super('Company request failed')
     this.name = 'CompaniesApiError'
   }
+}
+
+export function isInvalidPaginationCursorError(error: unknown) {
+  return error instanceof CompaniesApiError && error.reason === 'invalid-pagination-cursor'
 }
 
 export function createIdempotencyKey() {
@@ -47,7 +51,15 @@ export function createIdempotencyKey() {
 }
 
 async function readJson<T>(response: Response): Promise<T> {
-  if (!response.ok) throw new CompaniesApiError()
+  if (!response.ok) {
+    if (response.status === 400) {
+      const body = await response.json().catch(() => null) as { error?: unknown } | null
+      if (body?.error === 'Invalid pagination cursor') {
+        throw new CompaniesApiError('invalid-pagination-cursor')
+      }
+    }
+    throw new CompaniesApiError()
+  }
   try {
     return await response.json() as T
   } catch {

@@ -214,27 +214,43 @@ if [[ "$system_status" -ne 0 ]]; then
   exit "$system_status"
 fi
 
-# An upstream failure logs the original request line. Use the encrypted cursor captured above
-# and verify that the useful error/access diagnostics contain no boundary names or record IDs.
+# API upstream failures normally log the raw request line. Send legacy readable cursors and
+# verify the query-free access log retains route/status diagnostics without exposing their contents.
 if [[ ! -f "$pagination_log_fixture" ]]; then
   echo 'Pagination log safety test did not write its temporary fixture.' >&2
   exit 1
 fi
 frontend_address="$(compose port frontend 8080)"
 frontend_port="${frontend_address##*:}"
-company_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+company_legacy_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
 import { readFile } from 'node:fs/promises'
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
-process.stdout.write(fixture.companyCursor)
+process.stdout.write(fixture.legacyCompanyCursor)
+NODE
+)"
+contact_legacy_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.legacyContactCursor)
+NODE
+)"
+company_id="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.companyId)
 NODE
 )"
 compose stop backend
-proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-  "http://127.0.0.1:$frontend_port/api/companies?limit=1&cursor=$company_cursor")"
-if [[ "$proxy_status" != 502 && "$proxy_status" != 504 ]]; then
-  echo "Expected an upstream failure response (HTTP 502 or 504) after stopping the backend, received HTTP $proxy_status." >&2
-  exit 1
-fi
+company_proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://127.0.0.1:$frontend_port/api/companies?limit=1&cursor=$company_legacy_cursor")"
+contact_proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://127.0.0.1:$frontend_port/api/companies/$company_id?limit=1&cursor=$contact_legacy_cursor")"
+for proxy_status in "$company_proxy_status" "$contact_proxy_status"; do
+  if [[ "$proxy_status" != 502 && "$proxy_status" != 504 ]]; then
+    echo "Expected an upstream failure response (HTTP 502 or 504) after stopping the backend, received HTTP $proxy_status." >&2
+    exit 1
+  fi
+done
 compose logs --no-color frontend backend > artifacts/compose/pagination-log-safety.log 2>&1
 node --input-type=module - "$pagination_log_fixture" artifacts/compose/pagination-log-safety.log <<'NODE'
 import assert from 'node:assert/strict'
@@ -242,7 +258,15 @@ import { readFile } from 'node:fs/promises'
 
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
 const logs = await readFile(process.argv[3], 'utf8')
-for (const value of [fixture.companyName, fixture.contactName, fixture.contactId]) {
+for (const value of [
+  fixture.companyName,
+  fixture.contactName,
+  fixture.contactId,
+  fixture.companyCursor,
+  fixture.contactCursor,
+  fixture.legacyCompanyCursor,
+  fixture.legacyContactCursor,
+]) {
   assert(!logs.includes(value), `service logs exposed cursor boundary data: ${value}`)
 }
 
@@ -259,13 +283,13 @@ assert(unmatchedLine, 'unmatched routes retain path and status')
 for (const value of [fixture.companyName, fixture.companyId, fixture.contactName, fixture.contactId]) {
   assert(!unmatchedLine.includes(value), `the unmatched-route log exposed cursor boundary data: ${value}`)
 }
-assert(lines.some((line) => /"GET \/api\/companies HTTP\/1\.1" 50[24]/u.test(line)), 'proxy failures retain path and status')
-
-const proxyError = lines.find((line) => /connect\(\) failed|upstream timed out/u.test(line) && line.includes('request: "GET /api/companies?'))
-assert(proxyError, 'the upstream failure diagnostic is present')
-for (const value of [fixture.companyName, fixture.companyId, fixture.contactName, fixture.contactId]) {
-  assert(!proxyError.includes(value), `the upstream failure diagnostic exposed cursor boundary data: ${value}`)
-}
+const companyProxyLine = lines.find((line) => line.includes('"GET /api/companies HTTP/1.1"') && / 50[24] /u.test(line))
+assert(companyProxyLine, 'company proxy failures retain their path and status in the access log')
+assert(!companyProxyLine.includes('?'), 'company proxy access logs omit the query string')
+const contactProxyLine = lines.find((line) => line.includes(`"GET /api/companies/${fixture.companyId} HTTP/1.1"`) && / 50[24] /u.test(line))
+assert(contactProxyLine, 'contact proxy failures retain their path and status in the access log')
+assert(!contactProxyLine.includes('?'), 'contact proxy access logs omit the query string')
+assert(!logs.split('\n').some((line) => line.includes('request: "') && line.includes('/api/companies') && line.includes('?')), 'API proxy errors do not log the raw request query')
 
 for (const [token, name, id] of [
   [fixture.companyCursor, fixture.companyName, fixture.companyId],
