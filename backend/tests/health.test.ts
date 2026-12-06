@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../src/app.ts'
@@ -42,6 +43,23 @@ describe('GET /api/health', () => {
     expect(response.headers['cache-control']).toBe('no-store')
     expect(response.json()).toEqual({ status: 'unavailable' })
   })
+})
+
+it('omits query parameters from request logs', async () => {
+  let logs = ''
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      logs += chunk.toString()
+      callback()
+    },
+  })
+  app = await buildApp({ hasHealthMarker: async () => true, logger: { stream } })
+
+  const response = await app.inject('/api/health?cursor=private-boundary')
+
+  expect(response.statusCode).toBe(200)
+  expect(logs).toContain('/api/health')
+  expect(logs).not.toContain('private-boundary')
 })
 
 it('publishes both response schemas in OpenAPI', async () => {
