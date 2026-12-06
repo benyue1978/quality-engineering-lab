@@ -4,6 +4,7 @@ import argon2 from 'argon2'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.ts'
+import { encodeCrmCursor } from '../src/companies/pagination.ts'
 import { IdempotencyKeyConflictError } from '../src/companies/repository.ts'
 
 type User = {
@@ -53,6 +54,7 @@ function paginate<T extends { id: string; name: string }>(
   kind: 'companies' | 'contacts',
   limit: number,
   cursor: { id: string } | null,
+  sessionSecret: string,
 ) {
   const ordered = [...records].sort((left, right) =>
     left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
@@ -63,7 +65,7 @@ function paginate<T extends { id: string; name: string }>(
   const items = hasNext ? selected.slice(0, limit) : selected
   const last = items.at(-1)
   const nextCursor = hasNext && last
-    ? Buffer.from(JSON.stringify({ kind, id: last.id, name: last.name })).toString('base64url')
+    ? encodeCrmCursor(kind, last, sessionSecret)
     : null
   return { items, nextCursor }
 }
@@ -97,6 +99,8 @@ class TestSessionStore {
 }
 
 class CompanyStore {
+  constructor(private readonly sessionSecret: string) {}
+
   readonly companies = new Map<string, Company>()
   readonly contacts = new Map<string, Contact>()
 
@@ -110,7 +114,7 @@ class CompanyStore {
         createdAt: company.createdAt,
         updatedAt: company.updatedAt,
       }))
-    const paged = paginate(all, 'companies', page.limit, page.cursor)
+    const paged = paginate(all, 'companies', page.limit, page.cursor, this.sessionSecret)
     return { items: paged.items, nextCursor: paged.nextCursor }
   }
 
@@ -133,7 +137,13 @@ class CompanyStore {
   async findOwnedWithContacts(companyId: string, ownerUserId: string, page: { limit: number; cursor: { id: string } | null }) {
     const company = this.companies.get(companyId)
     if (!company || company.ownerUserId !== ownerUserId) return null
-    const paged = paginate([...this.contacts.values()].filter((contact) => contact.companyId === company.id), 'contacts', page.limit, page.cursor)
+    const paged = paginate(
+      [...this.contacts.values()].filter((contact) => contact.companyId === company.id),
+      'contacts',
+      page.limit,
+      page.cursor,
+      this.sessionSecret,
+    )
     return {
       company: { id: company.id, name: company.name, createdAt: company.createdAt, updatedAt: company.updatedAt },
       contacts: paged.items.map(({ id, name, email, createdAt, updatedAt }) => ({ id, name, email, createdAt, updatedAt })),
@@ -198,7 +208,8 @@ describe('company and contact routes', () => {
       users[index].passwordHash = await argon2.hash(passwords[index], { type: argon2.argon2id })
     }
     sessionStore = new TestSessionStore()
-    companyStore = new CompanyStore()
+    const sessionSecret = randomBytes(32).toString('base64')
+    companyStore = new CompanyStore(sessionSecret)
     const userStore = {
       async findByEmail(email: string) { return users.find((user) => user.email === email) ?? null },
       async findById(id: string) { return users.find((user) => user.id === id) ?? null },
@@ -206,7 +217,7 @@ describe('company and contact routes', () => {
     app = buildApp({
       hasHealthMarker: async () => true,
       auth: {
-        sessionSecret: randomBytes(32).toString('base64'),
+        sessionSecret,
         sessionStore,
         users: userStore,
         companies: companyStore,
@@ -470,11 +481,13 @@ describe('company and contact routes', () => {
     expect(paths['/api/companies']).toHaveProperty('post')
     expect((paths['/api/companies'].post as { parameters: Array<Record<string, unknown>> }).parameters)
       .toContainEqual(expect.objectContaining({ name: 'idempotency-key', in: 'header', required: true }))
-    expect((paths['/api/companies'].get as { parameters: Array<Record<string, unknown>> }).parameters)
+    const companyList = paths['/api/companies'].get as { parameters: Array<Record<string, unknown>> }
+    expect(companyList.parameters)
       .toEqual(expect.arrayContaining([
-        expect.objectContaining({ name: 'cursor', in: 'query' }),
+        expect.objectContaining({ name: 'cursor', in: 'query', description: expect.stringContaining('authenticated encryption') }),
         expect.objectContaining({ name: 'limit', in: 'query' }),
       ]))
+    expect(JSON.stringify(response.json())).toContain('An opaque cursor protected with authenticated encryption using a server-held key.')
     expect(paths['/api/companies/{companyId}']).toHaveProperty('get')
     expect((paths['/api/companies/{companyId}'].get as { parameters: Array<Record<string, unknown>> }).parameters)
       .toEqual(expect.arrayContaining([

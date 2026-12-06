@@ -40,7 +40,7 @@ const app = buildApp({
     sessionSecret,
     sessionStore,
     users: new PostgresAuthUserRepository(pool),
-    companies: new PostgresCompanyRepository(pool),
+    companies: new PostgresCompanyRepository(pool, sessionSecret),
     setup: new PostgresSetupRepository(pool),
     userManagement: new PostgresUserManagementRepository(pool),
   },

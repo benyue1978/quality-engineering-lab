@@ -16,7 +16,10 @@ it('replays a contact for an equivalent uppercase company UUID', async () => {
       createdAt,
       updatedAt: createdAt,
     }] })
-  const repository = new PostgresCompanyRepository({ query } as unknown as Pick<Pool, 'query'>)
+  const repository = new PostgresCompanyRepository(
+    { query } as unknown as Pick<Pool, 'query'>,
+    'test-session-secret-that-is-at-least-thirty-two-characters',
+  )
 
   await expect(repository.createContact({
     companyId: companyId.toUpperCase(),

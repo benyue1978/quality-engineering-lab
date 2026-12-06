@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { WorkspaceHeader } from '../WorkspaceHeader'
-import { createCompany, createIdempotencyKey, listCompanies } from './companies-api'
+import { createCompany, createIdempotencyKey, isInvalidPaginationCursorError, listCompanies } from './companies-api'
 import type { CompanySummary } from './companies-api'
 
 const countFormatter = new Intl.NumberFormat('en')
@@ -76,9 +76,14 @@ export function CompaniesPage() {
         return sortCompanies([...current, ...result.companies.filter(({ id }) => !existingIds.has(id))])
       })
       setNextCursor(result.nextCursor)
-    } catch {
+    } catch (error) {
       if (requestVersion === listRequestVersion.current) {
-        setPaginationError('More companies could not be loaded. Select Load more companies to continue.')
+        if (isInvalidPaginationCursorError(error)) {
+          setNextCursor(null)
+          setPaginationError('Company pagination is out of date. Refresh the page to restart from the first page.')
+        } else {
+          setPaginationError('More companies could not be loaded. Select Load more companies to continue.')
+        }
       }
     } finally {
       loadingMoreRef.current = false

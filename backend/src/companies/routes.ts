@@ -8,6 +8,7 @@ import type { CrmCursorKind, PageRequest } from './pagination.ts'
 interface CompanyRouteOptions {
   users: AuthUserRepository
   companies: CompanyRepository
+  sessionSecret: string
 }
 
 interface CompanyBody {
@@ -76,7 +77,9 @@ const companyListResponse = {
   additionalProperties: false,
   properties: {
     companies: { type: 'array', items: companySummarySchema },
-    nextCursor: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    nextCursor: {
+      anyOf: [{ type: 'string', description: 'An opaque cursor protected with authenticated encryption using a server-held key.' }, { type: 'null' }],
+    },
   },
 } as const
 
@@ -94,7 +97,9 @@ const companyDetailResponse = {
   properties: {
     company: companySchema,
     contacts: { type: 'array', items: contactSchema },
-    nextCursor: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    nextCursor: {
+      anyOf: [{ type: 'string', description: 'An opaque cursor protected with authenticated encryption using a server-held key.' }, { type: 'null' }],
+    },
   },
 } as const
 
@@ -140,13 +145,18 @@ const pageQuerySchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    cursor: { type: 'string', minLength: 1, maxLength: MAX_CURSOR_LENGTH },
+    cursor: {
+      type: 'string',
+      minLength: 1,
+      maxLength: MAX_CURSOR_LENGTH,
+      description: 'An opaque cursor protected with authenticated encryption, returned by the previous page.',
+    },
     limit: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE },
   },
 } as const
 
-function pageRequest(kind: CrmCursorKind, query: PageQuery): PageRequest | null {
-  const cursor = query.cursor === undefined ? null : decodeCrmCursor(kind, query.cursor)
+function pageRequest(kind: CrmCursorKind, query: PageQuery, sessionSecret: string): PageRequest | null {
+  const cursor = query.cursor === undefined ? null : decodeCrmCursor(kind, query.cursor, sessionSecret)
   if (query.cursor !== undefined && !cursor) return null
   return { limit: query.limit ?? DEFAULT_PAGE_SIZE, cursor }
 }
@@ -227,7 +237,7 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
       },
     },
   }, async (request, reply) => {
-    const page = pageRequest('companies', request.query)
+    const page = pageRequest('companies', request.query, options.sessionSecret)
     if (!page) return reply.code(400).send({ error: 'Invalid pagination cursor' })
     const ownerUserId = request.session.get('userId')!
     const result = await options.companies.listOwned(ownerUserId, page)
@@ -286,7 +296,7 @@ export function registerCompanyRoutes(app: FastifyInstance, options: CompanyRout
       },
     },
   }, async (request, reply) => {
-    const page = pageRequest('contacts', request.query)
+    const page = pageRequest('contacts', request.query, options.sessionSecret)
     if (!page) return reply.code(400).send({ error: 'Invalid pagination cursor' })
     const ownerUserId = request.session.get('userId')!
     const detail = await options.companies.findOwnedWithContacts(request.params.companyId, ownerUserId, page)

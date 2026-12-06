@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { WorkspaceHeader } from '../WorkspaceHeader'
-import { createContact, createIdempotencyKey, getCompany } from './companies-api'
+import { createContact, createIdempotencyKey, getCompany, isInvalidPaginationCursorError } from './companies-api'
 import type { CompanyDetail, Contact } from './companies-api'
 
 export function CompanyDetailPage() {
@@ -130,9 +130,19 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
       detailRef.current = updated
       setDetail(updated)
       removeRecentlyAdded(nextPage.contacts)
-    } catch {
+    } catch (error) {
       if (isMountedRef.current && generation === detailGenerationRef.current) {
-        setPaginationError('More contacts could not be loaded. Select Load more contacts to continue.')
+        if (isInvalidPaginationCursorError(error)) {
+          const current = detailRef.current
+          if (current) {
+            const updated = { ...current, nextCursor: null }
+            detailRef.current = updated
+            setDetail(updated)
+          }
+          setPaginationError('Contact pagination is out of date. Refresh the page to restart from the first page.')
+        } else {
+          setPaginationError('More contacts could not be loaded. Select Load more contacts to continue.')
+        }
       }
     } finally {
       if (detailRequestControllerRef.current === controller) detailRequestControllerRef.current = null

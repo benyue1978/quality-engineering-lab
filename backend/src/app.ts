@@ -70,6 +70,7 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
     const message = statusCode === 400 ? 'Bad Request' : statusCode === 404 ? 'Not Found' : 'Request rejected'
     return reply.code(statusCode).send({ error: message })
   })
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'Not Found' }))
   app.register(swagger, {
     openapi: {
       openapi: '3.0.3',
@@ -135,7 +136,13 @@ export function buildApp({ hasHealthMarker, auth, trustProxy = false, logger = f
         if (auth.userManagement) {
           registerUserRoutes(authApp, { authUsers: auth.users, users: auth.userManagement })
         }
-        if (auth.companies) registerCompanyRoutes(authApp, { users: auth.users, companies: auth.companies })
+        if (auth.companies) {
+          registerCompanyRoutes(authApp, {
+            users: auth.users,
+            companies: auth.companies,
+            sessionSecret: auth.sessionSecret,
+          })
+        }
       })
     })
   }

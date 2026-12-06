@@ -83,7 +83,7 @@ function contactRecord(row: ContactRow): Contact {
 }
 
 export class PostgresCompanyRepository implements CompanyRepository {
-  constructor(private readonly pool: Pick<Pool, 'query'>) {}
+  constructor(private readonly pool: Pick<Pool, 'query'>, private readonly sessionSecret: string) {}
 
   async listOwned(ownerUserId: string, page: PageRequest): Promise<PageResult<CompanySummary>> {
     const result = page.cursor
@@ -107,7 +107,7 @@ export class PostgresCompanyRepository implements CompanyRepository {
     const last = rows.at(-1)
     return {
       items: rows.map((row) => ({ ...companyRecord(row), contactCount: row.contactCount ?? 0 })),
-      nextCursor: hasNext && last ? encodeCrmCursor('companies', last) : null,
+      nextCursor: hasNext && last ? encodeCrmCursor('companies', last, this.sessionSecret) : null,
     }
   }
 
@@ -160,7 +160,7 @@ export class PostgresCompanyRepository implements CompanyRepository {
     return {
       company: companyRecord(row),
       contacts: contacts.map(contactRecord),
-      nextCursor: hasNext && last ? encodeCrmCursor('contacts', last) : null,
+      nextCursor: hasNext && last ? encodeCrmCursor('contacts', last, this.sessionSecret) : null,
     }
   }
 

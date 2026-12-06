@@ -51,6 +51,7 @@ async function renderApplication(path: string) {
 function mockCrmApi({
   failList = false,
   failCompanyPage = false,
+  invalidCompanyCursor = false,
   failCompanyRefresh = false,
   listResponses = [],
   contactPostResponse,
@@ -70,6 +71,7 @@ function mockCrmApi({
 }: {
   failList?: boolean
   failCompanyPage?: boolean
+  invalidCompanyCursor?: boolean
   failCompanyRefresh?: boolean
   listResponses?: Array<Response | Promise<Response>>
   contactPostResponse?: Promise<Response>
@@ -131,6 +133,9 @@ function mockCrmApi({
     }
     if (routePath === '/api/companies') {
       if (failCompanyRefresh && companyPostCount > 0) return Response.json({ error: 'Unavailable' }, { status: 500 })
+      if (invalidCompanyCursor && requestUrl.searchParams.has('cursor')) {
+        return Response.json({ error: 'Invalid pagination cursor' }, { status: 400 })
+      }
       if (failCompanyPage && requestUrl.searchParams.has('cursor')) return Response.json({ error: 'Unavailable' }, { status: 500 })
       const configuredResponse = listResponses[listRequestIndex]
       listRequestIndex += 1
@@ -347,6 +352,22 @@ test('gives a clear next step when another company page fails to load', async ()
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toContain('Select Load more companies to continue.')
   expect(alert.textContent).not.toMatch(/try again|retry/iu)
+})
+
+test('clears a rejected company cursor and directs the user to refresh the first page', async () => {
+  mockCrmApi({
+    includeSecondCompany: true,
+    companyPageSize: 1,
+    invalidCompanyCursor: true,
+  })
+  await renderApplication('/companies')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more companies' }))
+
+  expect(await screen.findByText(
+    'Company pagination is out of date. Refresh the page to restart from the first page.',
+  )).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Load more companies' })).toBeNull()
 })
 
 test('keeps a newly created company when the initial list response arrives late', async () => {
@@ -873,6 +894,26 @@ test('keeps the current contacts and load-more action when pagination fails', as
   expect(screen.getByText('Ari Rowan')).toBeDefined()
   expect(screen.queryByText('Zoe Park')).toBeNull()
   expect(screen.getByRole('button', { name: 'Load more contacts' })).toBeDefined()
+})
+
+test('clears a rejected contact cursor and directs the user to refresh the first page', async () => {
+  const secondContact = { ...contact, id: 'd9b57bd3-f144-4e58-87d2-50edc9f2b5d0', name: 'Zoe Park' }
+  mockCrmApi({
+    initialContacts: [{ ...contact, name: 'Ari Rowan' }, secondContact],
+    contactPageSize: 1,
+    contactPageResponse: Promise.resolve(Response.json({ error: 'Invalid pagination cursor' }, { status: 400 })),
+  })
+  await renderApplication(`/companies/${companyId}`)
+
+  expect(await screen.findByText('Ari Rowan')).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+
+  expect(await screen.findByText(
+    'Contact pagination is out of date. Refresh the page to restart from the first page.',
+  )).toBeDefined()
+  expect(screen.getByText('Ari Rowan')).toBeDefined()
+  expect(screen.queryByText('Zoe Park')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Load more contacts' })).toBeNull()
 })
 
 test('keeps contact and pagination errors independent', async () => {

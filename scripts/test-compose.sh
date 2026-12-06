@@ -13,6 +13,7 @@ export FIRST_ADMIN_EMAIL="first-admin-$project@example.test"
 export FIRST_ADMIN_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
 mkdir -p artifacts/compose artifacts/playwright
 report_dir="$(mktemp -d artifacts/playwright/compose-XXXXXXXX)"
+pagination_log_fixture="$report_dir/pagination-log-fixture.json"
 
 compose_for() {
   local project_name="$1"
@@ -27,6 +28,11 @@ compose() {
 
 setup_api_compose() {
   compose_for "$setup_api_project" "$@"
+}
+
+restart_backend_and_wait() {
+  compose restart backend
+  compose up -d --no-deps --no-recreate --wait --wait-timeout 120 backend
 }
 
 assert_empty_users() {
@@ -103,6 +109,7 @@ NODE
   compose down --volumes --remove-orphans
   setup_api_compose down --volumes --remove-orphans
   docker compose --project-name "$failure_project" down --volumes --remove-orphans
+  rm -f "$pagination_log_fixture"
   exit "$exit_status"
 }
 
@@ -132,6 +139,13 @@ compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/setup-browser" \
   test-runner pnpm --filter @lab/testing exec playwright test specs/setup-browser.spec.ts
 compose run --rm --no-deps test-runner pnpm test:db
 
+# Capture real cursor values and exercise the public pagination routes through Nginx.
+restart_backend_and_wait
+compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/pagination-log-safety" \
+  -e TEST_ARTIFACTS_DIR="../$report_dir/pagination-log-safety" \
+  -e PAGINATION_LOG_FIXTURE="../$pagination_log_fixture" \
+  test-runner pnpm --filter @lab/testing exec playwright test specs/pagination-log-safety.spec.ts
+
 system_status=0
 compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
   -e TEST_ARTIFACTS_DIR="../$report_dir/system" \
@@ -139,7 +153,7 @@ compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
     --grep-invert '@unavailable|@crm-stateful|creates exactly one first administrator across concurrent public requests|creates the first administrator from the browser and closes setup|enforces admin authorization and user lifecycle through the public API|manages user accounts from the same-origin admin UI|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
 if [[ "$system_status" -eq 0 ]]; then
   # The admin API scenario signs in four times; start a fresh per-IP login window before it.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/admin-api" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -148,7 +162,7 @@ if [[ "$system_status" -eq 0 ]]; then
 fi
 if [[ "$system_status" -eq 0 ]]; then
   # The browser admin scenario signs in the administrator and a regular user.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/admin-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -157,7 +171,7 @@ if [[ "$system_status" -eq 0 ]]; then
 fi
 if [[ "$system_status" -eq 0 ]]; then
   # Give each independent browser suite a fresh in-process per-IP login window.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/auth-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/auth-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -165,7 +179,7 @@ if [[ "$system_status" -eq 0 ]]; then
       --grep-invert '@unavailable' || system_status=$?
 fi
 if [[ "$system_status" -eq 0 ]]; then
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/auth-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/auth-api" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -176,12 +190,12 @@ if [[ "$system_status" -eq 0 ]]; then
   # Keep the two-user CRM API check in a dedicated per-IP login window.
   crm_status=0
   crm_browser_status=0
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/companies-api" \
     test-runner pnpm --filter @lab/testing exec playwright test specs/companies-api.spec.ts \
       --grep-invert '@unavailable' || crm_status=$?
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/companies-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test specs/companies.spec.ts \
@@ -195,7 +209,7 @@ if [[ "$system_status" -eq 0 ]]; then
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/outage" -e TEST_ARTIFACTS_DIR="../$report_dir/outage" \
     test-runner pnpm --filter @lab/testing test:unavailable || system_status=$?
 fi
-for suite in setup-api setup-browser system admin-api admin-browser auth-browser auth-api companies-api companies-browser outage; do
+for suite in setup-api setup-browser pagination-log-safety system admin-api admin-browser auth-browser auth-api companies-api companies-browser outage; do
   if [[ -d "$report_dir/$suite/allure-results" ]]; then
     compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/$suite" test-runner pnpm report
   fi
@@ -204,6 +218,93 @@ echo "Compose browser reports: $report_dir"
 if [[ "$system_status" -ne 0 ]]; then
   exit "$system_status"
 fi
+
+# API upstream failures normally log the raw request line. Send legacy readable cursors and
+# verify the query-free access log retains route/status diagnostics without exposing their contents.
+if [[ ! -f "$pagination_log_fixture" ]]; then
+  echo 'Pagination log safety test did not write its temporary fixture.' >&2
+  exit 1
+fi
+frontend_address="$(compose port frontend 8080)"
+frontend_port="${frontend_address##*:}"
+company_legacy_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.legacyCompanyCursor)
+NODE
+)"
+contact_legacy_cursor="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.legacyContactCursor)
+NODE
+)"
+company_id="$(node --input-type=module - "$pagination_log_fixture" <<'NODE'
+import { readFile } from 'node:fs/promises'
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+process.stdout.write(fixture.companyId)
+NODE
+)"
+compose stop backend
+company_proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://127.0.0.1:$frontend_port/api/companies?limit=1&cursor=$company_legacy_cursor")"
+contact_proxy_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  "http://127.0.0.1:$frontend_port/api/companies/$company_id?limit=1&cursor=$contact_legacy_cursor")"
+for proxy_status in "$company_proxy_status" "$contact_proxy_status"; do
+  if [[ "$proxy_status" != 502 && "$proxy_status" != 504 ]]; then
+    echo "Expected an upstream failure response (HTTP 502 or 504) after stopping the backend, received HTTP $proxy_status." >&2
+    exit 1
+  fi
+done
+compose logs --no-color frontend backend > artifacts/compose/pagination-log-safety.log 2>&1
+node --input-type=module - "$pagination_log_fixture" artifacts/compose/pagination-log-safety.log <<'NODE'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'))
+const logs = await readFile(process.argv[3], 'utf8')
+for (const value of [
+  fixture.companyName,
+  fixture.contactName,
+  fixture.contactId,
+  fixture.companyCursor,
+  fixture.contactCursor,
+  fixture.legacyCompanyCursor,
+  fixture.legacyContactCursor,
+]) {
+  assert(!logs.includes(value), `service logs exposed cursor boundary data: ${value}`)
+}
+
+const lines = logs.split('\n')
+const redirectLine = lines.find((line) => line.includes(`"GET ${fixture.redirectPath} HTTP/1.1"`))
+assert(redirectLine, 'the internal redirect access log preserves the original request path')
+assert(!redirectLine.includes('?'), 'the internal redirect access log omits its query string')
+assert(!redirectLine.includes('/index.html'), 'the internal redirect does not replace the original path in the access log')
+
+const normalLine = lines.find((line) => line.includes('"GET /api/companies HTTP/1.1" 200'))
+assert(normalLine, 'normal pagination requests retain path and success status')
+const unmatchedLine = lines.find((line) => line.includes(`"GET ${fixture.unmatchedPath} HTTP/1.1" 404`))
+assert(unmatchedLine, 'unmatched routes retain path and status')
+for (const value of [fixture.companyName, fixture.companyId, fixture.contactName, fixture.contactId]) {
+  assert(!unmatchedLine.includes(value), `the unmatched-route log exposed cursor boundary data: ${value}`)
+}
+const companyProxyLine = lines.find((line) => line.includes('"GET /api/companies HTTP/1.1"') && / 50[24] /u.test(line))
+assert(companyProxyLine, 'company proxy failures retain their path and status in the access log')
+assert(!companyProxyLine.includes('?'), 'company proxy access logs omit the query string')
+const contactProxyLine = lines.find((line) => line.includes(`"GET /api/companies/${fixture.companyId} HTTP/1.1"`) && / 50[24] /u.test(line))
+assert(contactProxyLine, 'contact proxy failures retain their path and status in the access log')
+assert(!contactProxyLine.includes('?'), 'contact proxy access logs omit the query string')
+assert(!logs.split('\n').some((line) => line.includes('request: "') && line.includes('/api/companies') && line.includes('?')), 'API proxy errors do not log the raw request query')
+
+for (const [token, name, id] of [
+  [fixture.companyCursor, fixture.companyName, fixture.companyId],
+  [fixture.contactCursor, fixture.contactName, fixture.contactId],
+]) {
+  const decoded = Buffer.from(token, 'base64url').toString('utf8')
+  assert(!decoded.includes(name), 'a captured cursor cannot be decoded to its boundary name')
+  assert(!decoded.includes(id), 'a captured cursor cannot be decoded to its boundary ID')
+}
+NODE
 
 broken_init() {
   DB_INIT_DATABASE_URL=postgresql://lab_migrator:local-migrate@postgres:5432/missing_database \

@@ -80,6 +80,8 @@ Fresh databases have no application accounts. Local users can open `/setup` and 
 
 Migrations are forward-only and run before the backend deployment. Do not roll back to a backend build from before Issue #18 after the migrated database has active accounts: that build does not enforce the deactivation state or account authentication version. If an emergency rollback is required, take the application's authentication routes offline before activating an incompatible backend, then restore a backend that supports the current schema before re-enabling authentication. Do not roll back or edit an applied migration.
 
+For a Compose rollback to a release before encrypted pagination cursors, keep the query-safe Nginx frontend/proxy configuration in service while reverting the backend. If the proxy configuration must also be rolled back, keep API traffic offline until equivalent query-free access logging and suppressed API error logging are restored and verified; the older backend issues readable cursors that could otherwise appear in new upstream-failure logs. Restart pagination from the first page after the rollback, and do not use a successful health check as the only release-compatibility check.
+
 ## GitHub Environment configuration
 
 Create both GitHub Environments and give each the following variables and secrets. The workflow syncs them to the exact Railway services selected for that environment before deployment. It reads values through GitHub Actions environment variables, sends Railway variable values through standard input, suppresses CLI output, and writes only variable names to the Actions summary.
