@@ -17,6 +17,7 @@ export interface PageResult<T> {
 
 export const DEFAULT_PAGE_SIZE = 50
 export const MAX_PAGE_SIZE = 50
+export const MAX_CURSOR_LENGTH = 2048
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
@@ -29,7 +30,7 @@ export function encodeCrmCursor(kind: CrmCursorKind, cursor: CrmCursor) {
 }
 
 export function decodeCrmCursor(kind: CrmCursorKind, value: string): CrmCursor | null {
-  if (value.length === 0 || value.length > 512 || !/^[a-z0-9_-]+$/iu.test(value)) return null
+  if (value.length === 0 || value.length > MAX_CURSOR_LENGTH || !/^[a-z0-9_-]+$/iu.test(value)) return null
 
   try {
     const bytes = Buffer.from(value, 'base64url')

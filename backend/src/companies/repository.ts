@@ -185,7 +185,7 @@ export class PostgresCompanyRepository implements CompanyRepository {
     )
     const existing = existingResult.rows[0]
     if (!existing) return null
-    if (existing.companyId !== input.companyId || existing.name !== input.name || existing.email !== input.email) {
+    if (existing.companyId !== input.companyId.toLowerCase() || existing.name !== input.name || existing.email !== input.email) {
       throw new IdempotencyKeyConflictError()
     }
     return contactRecord(existing)

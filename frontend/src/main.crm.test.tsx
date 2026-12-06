@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -361,6 +361,29 @@ test('keeps a pending contact save scoped to the company where it started', asyn
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Wayfarer Analytics' })).toBeDefined())
   expect(screen.queryByText('Ari Rowan')).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('does not duplicate a contact loaded while its create response is pending', async () => {
+  const pendingContact = deferred<Response>()
+  const existingContact = { ...contact, id: 'd9b57bd3-f144-4e58-87d2-50edc9f2b5d0', name: 'Maya Chen' }
+  mockCrmApi({
+    initialContacts: [{ ...contact, name: 'Ari Rowan' }, existingContact],
+    contactPageSize: 1,
+    contactPostResponse: pendingContact.promise,
+  })
+  await renderApplication(`/companies/${companyId}`)
+
+  fireEvent.change(await screen.findByLabelText('Contact name'), { target: { value: 'Maya Chen' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDefined())
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  expect(await screen.findByText('Maya Chen')).toBeDefined()
+
+  await act(async () => {
+    pendingContact.resolve(Response.json({ contact: existingContact }, { status: 201 }))
+    await pendingContact.promise
+  })
+  expect(screen.getAllByText('Maya Chen')).toHaveLength(1)
 })
 
 test('disables contact fields while the save is pending', async () => {

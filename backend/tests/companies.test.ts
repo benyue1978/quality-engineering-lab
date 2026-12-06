@@ -417,6 +417,26 @@ describe('company and contact routes', () => {
     expect((await app!.inject({ url: '/api/companies?cursor=invalid', headers: { cookie } })).statusCode).toBe(400)
   })
 
+  it('accepts cursors generated from the longest valid multibyte names', async () => {
+    const cookie = await signIn(0)
+    const name = '界'.repeat(200)
+    await post(cookie, '/api/companies', { name })
+    await post(cookie, '/api/companies', { name })
+
+    const firstPage = await app!.inject({ url: '/api/companies?limit=1', headers: { cookie } })
+    expect(firstPage.statusCode).toBe(200)
+    const cursor = firstPage.json().nextCursor as string
+    expect(cursor.length).toBeGreaterThan(512)
+
+    const secondPage = await app!.inject({
+      url: `/api/companies?limit=1&cursor=${encodeURIComponent(cursor)}`,
+      headers: { cookie },
+    })
+    expect(secondPage.statusCode).toBe(200)
+    expect(secondPage.json().companies).toHaveLength(1)
+    expect(secondPage.json().nextCursor).toBeNull()
+  })
+
   it('requires authentication, CSRF, and valid client-owned fields', async () => {
     expect((await app!.inject('/api/companies')).statusCode).toBe(401)
 

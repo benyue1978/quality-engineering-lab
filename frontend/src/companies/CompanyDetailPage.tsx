@@ -93,7 +93,10 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
         ...(normalizedEmail && { email: normalizedEmail }),
       }, idempotencyKey)
       createAttempt.current = null
-      setDetail((current) => current ? { ...current, contacts: [...current.contacts, contact] } : current)
+      setDetail((current) => {
+        if (!current || current.contacts.some(({ id }) => id === contact.id)) return current
+        return { ...current, contacts: [...current.contacts, contact] }
+      })
       setContactName('')
       setEmail('')
     } catch {

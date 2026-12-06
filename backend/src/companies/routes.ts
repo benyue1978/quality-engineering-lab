@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AuthUserRepository } from '../auth/repository.ts'
 import { IdempotencyKeyConflictError } from './repository.ts'
 import type { CompanyRepository } from './repository.ts'
-import { decodeCrmCursor, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './pagination.ts'
+import { decodeCrmCursor, DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE } from './pagination.ts'
 import type { CrmCursorKind, PageRequest } from './pagination.ts'
 
 interface CompanyRouteOptions {
@@ -140,7 +140,7 @@ const pageQuerySchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    cursor: { type: 'string', minLength: 1, maxLength: 512 },
+    cursor: { type: 'string', minLength: 1, maxLength: MAX_CURSOR_LENGTH },
     limit: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE },
   },
 } as const
