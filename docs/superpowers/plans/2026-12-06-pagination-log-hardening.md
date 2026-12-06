@@ -11,7 +11,7 @@
 
 - `SESSION_SECRET` is private, at least 32 characters, and shared by the backend instances serving a deployment. Derive a separate cursor key with a fixed context for AES-256-GCM authenticated encryption.
 - Nginx error diagnostics can include the raw request line. An encrypted cursor may remain visible there, but cannot reveal the boundary name or ID.
-- Existing cursors issued before this change will no longer decode. A client can restart pagination by reloading the first page; cursor values are short-lived continuation state, not authorization credentials.
+- Existing cursors issued before this change will no longer decode. A client can restart pagination by reloading the first page; cursor values are continuation state, not authorization credentials. Cursor expiry is not enforced, and every request still requires the normal authenticated, owner-scoped API access.
 - Rotating `SESSION_SECRET` invalidates outstanding cursors along with existing sessions.
 
 ## Verification obligations and fitness functions
