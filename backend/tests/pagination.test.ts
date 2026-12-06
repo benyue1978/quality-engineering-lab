@@ -31,8 +31,17 @@ describe('CRM pagination cursors', () => {
   })
 
   it('rejects malformed, oversized, and non-canonical cursor values', () => {
+    const canonicalBytes = Buffer.alloc(31)
+    const canonical = canonicalBytes.toString('base64url')
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const finalCharacter = alphabet.indexOf(canonical.at(-1)!)
+    const nonCanonical = `${canonical.slice(0, -1)}${alphabet[finalCharacter + 1]}`
+
     expect(decodeCrmCursor('companies', '', sessionSecret)).toBeNull()
     expect(decodeCrmCursor('companies', 'a'.repeat(2049), sessionSecret)).toBeNull()
     expect(decodeCrmCursor('companies', 'not/base64', sessionSecret)).toBeNull()
+    expect(Buffer.from(nonCanonical, 'base64url')).toEqual(canonicalBytes)
+    expect(Buffer.from(nonCanonical, 'base64url').toString('base64url')).toBe(canonical)
+    expect(decodeCrmCursor('companies', nonCanonical, sessionSecret)).toBeNull()
   })
 })
