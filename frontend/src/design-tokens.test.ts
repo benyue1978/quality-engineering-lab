@@ -20,15 +20,62 @@ function readTsxFiles(directory: string): Array<{ path: string; source: string }
 }
 
 function findTokenDeclarationViolations(source: string) {
-  const declarations = Array.from(source.matchAll(/(?:^|[;{}])\s*(border-radius|border-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end)-radius|box-shadow)\s*:\s*([^;{}]+)/gim))
+  const declarations = Array.from(source.matchAll(/(?:^|[;{}])\s*(border-radius|border-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end)-radius|box-shadow|text-shadow|-webkit-box-shadow)\s*:\s*([^;{}]+)/gim))
 
   return declarations.flatMap(([, property, rawValue]) => {
     const value = rawValue.trim()
+    if (property === 'text-shadow' || property === '-webkit-box-shadow') return [`${property}: ${value}`]
     const tokenPattern = property === 'box-shadow' ? /^var\(\s*(--shadow-[\w-]+)\s*\)$/ : /^var\(\s*(--radius-[\w-]+)\s*\)$/
     const token = value.match(tokenPattern)?.[1]
     const declaredToken = token && themeBlock?.match(new RegExp(`(?:^|\\n)\\s*${token}:`))
     return declaredToken ? [] : [`${property}: ${value}`]
   })
+}
+
+const namedColors = new Set(`
+  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond
+  blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue
+  cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey
+  darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+  darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+  dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite
+  gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen
+  magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+  seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
+  steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`.trim().split(/\s+/))
+const colorFunction = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\s*\(/i
+const cssColorProperties = '(?:color|background(?:-color)?|border-[\\w-]+-color|outline-color|text-decoration-color|text-emphasis-color|fill|stroke|caret-color|accent-color|column-rule-color|-webkit-tap-highlight-color)'
+const inlineColorProperties = '(?:color|backgroundColor|borderColor|outlineColor|textDecorationColor|textEmphasisColor|fill|stroke|caretColor|accentColor|columnRuleColor|WebkitTapHighlightColor)'
+
+function hasLiteralColor(value: string) {
+  const normalized = value.replace(/var\([^)]*\)|url\([^)]*\)/gi, '')
+  const hasNamedColor = Array.from(normalized.matchAll(/\b[a-z]+\b/gi)).some(([word]) => namedColors.has(word.toLowerCase()))
+  return /#[\da-f]{3,8}\b/i.test(normalized) || colorFunction.test(normalized) || hasNamedColor
+}
+
+function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
+  if (sourceType === 'css') {
+    return Array.from(source.matchAll(new RegExp(`(?:^|[;{}])\\s*(${cssColorProperties})\\s*:\\s*([^;{}]+)`, 'gim')))
+      .flatMap(([, property, value]) => hasLiteralColor(value) ? [`${property}: ${value.trim()}`] : [])
+  }
+
+  const violations: string[] = []
+  const styleObjects = source.matchAll(/\bstyle\s*=\s*\{\{([\s\S]*?)\}\}/g)
+  for (const [, style] of styleObjects) {
+    const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"])(.*?)\\2`, 'g'))
+    for (const [, property, , value] of declarations) {
+      if (hasLiteralColor(value)) violations.push(`${property}: ${value}`)
+    }
+  }
+  return violations
 }
 
 test('resets Tailwind color, radius, and shadow defaults', () => {
@@ -71,11 +118,13 @@ test('keeps literal colors, radii, and shadows inside the theme block', () => {
   expect(themeBlock, 'styles.css must define its theme before component styles').toBeDefined()
   const componentStyles = stylesheet.replace(themeBlock!, '')
 
-  expect(componentStyles).not.toMatch(/#[\da-fA-F]{3,8}\b/)
-  expect(componentStyles).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch)\s*\(/i)
+  expect(findLiteralColorViolations(componentStyles, 'css')).toEqual([])
   expect(findTokenDeclarationViolations(componentStyles)).toEqual([])
-  expect(componentStyles).not.toMatch(/^\s*(?:text-shadow|-webkit-box-shadow)\s*:/m)
   expect(componentStyles).not.toMatch(/\bdrop-shadow\s*\(/i)
+  const inlineStyleViolations = readTsxFiles(sourceDirectory).flatMap(({ path, source }) =>
+    findLiteralColorViolations(source, 'tsx').map((violation) => `${path}: ${violation}`),
+  )
+  expect(inlineStyleViolations).toEqual([])
 })
 
 test('rejects mixed or literal radius and shadow declarations in every layout', () => {
@@ -87,6 +136,8 @@ test('rejects mixed or literal radius and shadow declarations in every layout', 
     '.card { box-shadow: var(--shadow-overlay), 0 0 2px black; }',
     '.card { box-shadow: var(--shadow-overlay) 0 0 2px black; }',
     '.card { box-shadow: var(--shadow-unknown); }',
+    '.card { text-shadow: 0 1px 2px black; }',
+    '.card { -webkit-box-shadow: var(--shadow-overlay), 0 0 2px black; }',
     '.card { border-radius:\n  4px; }',
   ]
   const approvedDeclarations = [
@@ -102,6 +153,30 @@ test('rejects mixed or literal radius and shadow declarations in every layout', 
   for (const declaration of approvedDeclarations) {
     expect(findTokenDeclarationViolations(declaration), declaration).toEqual([])
   }
+})
+
+test('rejects literal colors in CSS declarations and JSX inline styles', () => {
+  const forbiddenCss = [
+    '.card { color: red; }',
+    '.card { color: color(display-p3 1 0 0); }',
+    '.card { background: hwb(0 0% 0%); }',
+  ]
+  const approvedCss = [
+    '.card { color: var(--color-brand); }',
+    '.card { background: transparent; }',
+  ]
+  const forbiddenTsx = [
+    '<div style={{ color: \'#f00\' }} />',
+    '<div style={{ color: \'red\' }} />',
+  ]
+  const approvedTsx = [
+    '<div style={{ color: \'var(--color-brand)\' }} />',
+  ]
+
+  for (const source of forbiddenCss) expect(findLiteralColorViolations(source, 'css'), source).not.toEqual([])
+  for (const source of approvedCss) expect(findLiteralColorViolations(source, 'css'), source).toEqual([])
+  for (const source of forbiddenTsx) expect(findLiteralColorViolations(source, 'tsx'), source).not.toEqual([])
+  for (const source of approvedTsx) expect(findLiteralColorViolations(source, 'tsx'), source).toEqual([])
 })
 
 test('does not use default or arbitrary Tailwind color, radius, or shadow utilities', () => {
