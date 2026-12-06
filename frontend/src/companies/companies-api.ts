@@ -110,10 +110,11 @@ export async function createCompany(name: string, idempotencyKey: string) {
   return body.company as Company
 }
 
-export async function getCompany(companyId: string, options?: { cursor?: string; limit?: number }) {
+export async function getCompany(companyId: string, options?: { cursor?: string; limit?: number; signal?: AbortSignal }) {
   const response = await fetch(`/api/companies/${encodeURIComponent(companyId)}${paginationQuery(options)}`, {
     credentials: 'same-origin',
     cache: 'no-store',
+    signal: options?.signal,
   })
   const body = await readJson<{ company?: unknown; contacts?: unknown; nextCursor?: unknown }>(response)
   if (!body.company || typeof body.company !== 'object' || !Array.isArray(body.contacts)) {

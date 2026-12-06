@@ -54,7 +54,7 @@ const namedColors = new Set(`
 `.trim().split(/\s+/))
 const colorFunction = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\s*\(/i
 const cssColorProperties = /^(?:color|background(?:-[\w-]+)?|border(?:-[\w-]+)?|outline(?:-color)?|text-decoration-color|text-emphasis-color|(?:box|text)-shadow|-webkit-box-shadow|filter|mask|fill|stroke|caret-color|accent-color|column-rule-color|-webkit-tap-highlight-color|--[\w-]+)$/i
-const inlineColorProperties = '(?:color|background|backgroundColor|backgroundImage|border|borderColor|outline|outlineColor|textDecorationColor|textEmphasisColor|boxShadow|textShadow|WebkitBoxShadow|filter|mask|fill|stroke|caretColor|accentColor|columnRuleColor|WebkitTapHighlightColor)'
+const inlineColorProperties = '(?:color|background|backgroundColor|backgroundImage|border|borderColor|borderTopColor|borderRightColor|borderBottomColor|borderLeftColor|borderBlockColor|borderInlineColor|borderBlockStartColor|borderBlockEndColor|borderInlineStartColor|borderInlineEndColor|outline|outlineColor|textDecorationColor|textEmphasisColor|boxShadow|textShadow|WebkitBoxShadow|filter|mask|fill|stroke|caretColor|accentColor|columnRuleColor|WebkitTapHighlightColor)'
 
 function hasLiteralColor(value: string, property: string, inlineStyle = false) {
   const normalized = value.replace(/url\([^)]*\)|var\(\s*--[\w-]+/gi, '')
@@ -72,7 +72,7 @@ function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
   const violations: string[] = []
   const styleObjects = source.matchAll(/\bstyle\s*=\s*\{\s*\{([\s\S]*?)\}\s*\}/g)
   for (const [, style] of styleObjects) {
-    const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"\x60])(.*?)\\2`, 'g'))
+    const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"\x60])([\\s\\S]*?)\\2`, 'g'))
     for (const [, property, , value] of declarations) {
       if (hasLiteralColor(value, property, true)) violations.push(`${property}: ${value}`)
     }
@@ -184,6 +184,9 @@ test('rejects literal colors in CSS declarations and JSX inline styles', () => {
     '<div style={{ background: "red" }} />',
     '<div style={ { color: "red" } } />',
     '<div style={{ color: `red` }} />',
+    '<div style={{ borderTopColor: "red" }} />',
+    '<div style={{ borderInlineEndColor: "blue" }} />',
+    '<div style={{ color: `\nred\n` }} />',
   ]
   const approvedTsx = [
     '<div style={{ color: \'var(--color-brand)\' }} />',

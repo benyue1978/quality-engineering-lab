@@ -27,6 +27,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
   const detailRef = useRef<CompanyDetail | null>(null)
   const detailGenerationRef = useRef(0)
   const paginationRequestRef = useRef(0)
+  const detailRequestControllerRef = useRef<AbortController | null>(null)
   const isMountedRef = useRef(true)
   const refreshingContactsRef = useRef(false)
   const recentlyAddedRef = useRef<Contact[]>([])
@@ -57,6 +58,8 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
+      detailRequestControllerRef.current?.abort()
+      detailRequestControllerRef.current = null
       detailGenerationRef.current += 1
       paginationRequestRef.current += 1
     }
@@ -64,7 +67,9 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
 
   useEffect(() => {
     let active = true
+    detailRequestControllerRef.current?.abort()
     if (!companyId) {
+      detailRequestControllerRef.current = null
       detailRef.current = null
       detailGenerationRef.current += 1
       setDetail(null)
@@ -78,16 +83,25 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     setDetail(null)
     setDetailError(null)
     setLoading(true)
-    void getCompany(companyId)
+    const controller = new AbortController()
+    detailRequestControllerRef.current = controller
+    void getCompany(companyId, { signal: controller.signal })
       .then((result) => {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           detailRef.current = result
           setDetail(result)
         }
       })
-      .catch(() => { if (active) setDetailError("We couldn't load this company. Refresh the page or return to Companies.") })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+      .catch(() => { if (active && !controller.signal.aborted) setDetailError("We couldn't load this company. Refresh the page or return to Companies.") })
+      .finally(() => {
+        if (detailRequestControllerRef.current === controller) detailRequestControllerRef.current = null
+        if (active && !controller.signal.aborted) setLoading(false)
+      })
+    return () => {
+      active = false
+      controller.abort()
+      if (detailRequestControllerRef.current === controller) detailRequestControllerRef.current = null
+    }
   }, [companyId])
 
   async function loadMoreContacts() {
@@ -96,11 +110,14 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     const cursor = currentDetail.nextCursor
     const generation = detailGenerationRef.current
     const request = ++paginationRequestRef.current
+    const controller = new AbortController()
+    detailRequestControllerRef.current?.abort()
+    detailRequestControllerRef.current = controller
     loadingMoreRef.current = true
     setPaginationError(null)
     setLoadingMore(true)
     try {
-      const nextPage = await getCompany(companyId, { cursor })
+      const nextPage = await getCompany(companyId, { cursor, signal: controller.signal })
       if (!isMountedRef.current || generation !== detailGenerationRef.current) return
       const current = detailRef.current
       if (!current || current.company.id !== nextPage.company.id) return
@@ -118,6 +135,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
         setPaginationError('More contacts could not be loaded. Select Load more contacts to continue.')
       }
     } finally {
+      if (detailRequestControllerRef.current === controller) detailRequestControllerRef.current = null
       if (request === paginationRequestRef.current) {
         loadingMoreRef.current = false
         if (isMountedRef.current) setLoadingMore(false)
@@ -129,6 +147,9 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     if (!companyId) return
     const generation = ++detailGenerationRef.current
     paginationRequestRef.current += 1
+    detailRequestControllerRef.current?.abort()
+    const controller = new AbortController()
+    detailRequestControllerRef.current = controller
     loadingMoreRef.current = false
     setLoadingMore(false)
     refreshingContactsRef.current = true
@@ -136,7 +157,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
     setContactRefreshError(null)
 
     const isCurrent = () => isMountedRef.current && generation === detailGenerationRef.current
-    void getCompany(companyId)
+    void getCompany(companyId, { signal: controller.signal })
       .then((result) => {
         if (!isCurrent()) return
         detailRef.current = result
@@ -151,6 +172,7 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
         }
       })
       .finally(() => {
+        if (detailRequestControllerRef.current === controller) detailRequestControllerRef.current = null
         if (isCurrent()) {
           refreshingContactsRef.current = false
           setRefreshingContacts(false)

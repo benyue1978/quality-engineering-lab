@@ -637,16 +637,20 @@ test('resets the loaded contact pages and reaches a created contact through new 
   expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     'A', 'B', 'C', 'D', 'F', 'G',
   ])
+  const detailReadsBeforeCreate = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method).length
 
   fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'E' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
 
   expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
-  expect(screen.getByText('E')).toBeDefined()
+  const recentRegion = screen.getByRole('region', { name: 'Recently added' })
+  expect(within(recentRegion).getByText('E')).toBeDefined()
   await waitFor(() => {
     expect(within(contactsRegion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['A', 'B'])
   })
+  expect(within(recentRegion).getByText('E')).toBeDefined()
   const detailReads = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method)
+  expect(detailReads).toHaveLength(detailReadsBeforeCreate + 1)
   const refreshedFirstPage = new URL(detailReads.at(-1)!.path, 'http://crm.test')
   expect(refreshedFirstPage.searchParams.has('cursor')).toBe(false)
 
@@ -669,7 +673,7 @@ test('ignores an in-flight old-cursor response after a create resets the list', 
   const secondContact = { ...contact, id: '00000000-0000-4000-8000-000000000002', name: 'B', email: '' }
   const thirdContact = { ...contact, id: '00000000-0000-4000-8000-000000000003', name: 'C', email: '' }
   const createdContact = { ...contact, id: '00000000-0000-4000-8000-000000000004', name: 'Z', email: '' }
-  mockCrmApi({
+  const { calls } = mockCrmApi({
     initialContacts: [{ ...contact, name: 'A', email: '' }, secondContact, thirdContact],
     contactPageSize: 1,
     contactPostResponse: pendingContact.promise,
@@ -682,12 +686,20 @@ test('ignores an in-flight old-cursor response after a create resets the list', 
   fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
   await screen.findByRole('button', { name: 'Adding contact…' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  await waitFor(() => {
+    expect(calls.some(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) &&
+      new URL(path, 'http://crm.test').searchParams.has('cursor') && !init?.method)).toBe(true)
+  })
+  const oldCursorRead = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) &&
+    new URL(path, 'http://crm.test').searchParams.has('cursor') && !init?.method).at(-1)
+  expect(oldCursorRead?.init?.signal).toBeInstanceOf(AbortSignal)
 
   await act(async () => {
     pendingContact.resolve(Response.json({ contact: createdContact }, { status: 201 }))
     await pendingContact.promise
   })
   expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  expect(oldCursorRead?.init?.signal?.aborted).toBe(true)
   await waitFor(() => expect(screen.getByRole('button', { name: 'Load more contacts' })).toBeDefined())
 
   await act(async () => {
@@ -719,10 +731,14 @@ test('does not update the new company after the first-page refresh completes', a
     expect(calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method))
       .toHaveLength(detailReadsBeforeCreate + 1)
   })
+  const refreshRead = calls.filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method).at(-1)
+  const refreshSignal = refreshRead?.init?.signal
+  expect(refreshSignal).toBeInstanceOf(AbortSignal)
 
   window.history.pushState(null, '', `/companies/${secondCompanyId}`)
   window.dispatchEvent(new PopStateEvent('popstate'))
   expect(await screen.findByRole('heading', { name: 'Wayfarer Analytics' })).toBeDefined()
+  expect(refreshSignal?.aborted).toBe(true)
 
   await act(async () => {
     pendingRefresh.resolve(Response.json({
@@ -975,6 +991,7 @@ test('removes earlier saved contacts from Recently added after overlapping creat
   fireEvent.change(await screen.findByLabelText('Contact name'), { target: { value: 'Ari Rowan' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
   expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  expect(within(screen.getByRole('region', { name: 'Recently added' })).getByText('Ari Rowan')).toBeDefined()
   await waitFor(() => {
     const firstPostIndex = calls.findIndex(({ path, init }) => path.endsWith('/contacts') && init?.method === 'POST')
     expect(firstPostIndex).toBeGreaterThanOrEqual(0)
@@ -984,11 +1001,20 @@ test('removes earlier saved contacts from Recently added after overlapping creat
 
   fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Zoe Park' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  const firstPostIndex = calls.findIndex(({ path, init }) => path.endsWith('/contacts') && init?.method === 'POST')
+  await waitFor(() => {
+    expect(calls.slice(firstPostIndex + 1).some(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method))
+      .toBe(true)
+  })
+  const firstRefresh = calls.slice(firstPostIndex + 1)
+    .filter(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method)[0]
+  expect(firstRefresh?.init?.signal).toBeInstanceOf(AbortSignal)
   const contactsRegion = screen.getByRole('region', { name: 'Contacts' })
   const recentRegion = screen.getByRole('region', { name: 'Recently added' })
   expect(await within(contactsRegion).findByText('Ari Rowan')).toBeDefined()
   expect(await within(recentRegion).findByText('Zoe Park')).toBeDefined()
   expect(within(recentRegion).queryByText('Ari Rowan')).toBeNull()
+  expect(firstRefresh?.init?.signal?.aborted).toBe(true)
 
   await act(async () => {
     pendingFirstRefresh.resolve(Response.json({
