@@ -54,6 +54,7 @@ function mockCrmApi({
   failCompanyRefresh = false,
   listResponses = [],
   contactPostResponse,
+  contactPostResponses = [],
   contactRefreshResponse,
   contactPageResponse,
   includeSecondCompany = false,
@@ -72,6 +73,7 @@ function mockCrmApi({
   failCompanyRefresh?: boolean
   listResponses?: Array<Response | Promise<Response>>
   contactPostResponse?: Promise<Response>
+  contactPostResponses?: Array<Promise<Response>>
   contactRefreshResponse?: Promise<Response>
   contactPageResponse?: Promise<Response>
   includeSecondCompany?: boolean
@@ -147,9 +149,11 @@ function mockCrmApi({
         contactPostCount += 1
         return Response.json({ error: 'Unavailable' }, { status: 503 })
       }
+      const postIndex = contactPostCount
       contactPostCount += 1
-      if (contactPostResponse) {
-        const response = await contactPostResponse
+      const configuredPostResponse = contactPostResponses[postIndex] ?? contactPostResponse
+      if (configuredPostResponse) {
+        const response = await configuredPostResponse
         if (response.ok) {
           const result = await response.clone().json() as { contact?: typeof contact }
           const created = result.contact
@@ -952,6 +956,53 @@ test('does not duplicate a contact loaded while its create response is pending',
     await pendingContact.promise
   })
   expect(screen.getAllByText('Maya Chen')).toHaveLength(1)
+})
+
+test('removes earlier saved contacts from Recently added after overlapping creates', async () => {
+  const pendingFirstRefresh = deferred<Response>()
+  const firstSavedContact = { ...contact, id: '00000000-0000-4000-8000-000000000001', name: 'Ari Rowan', email: '' }
+  const secondSavedContact = { ...contact, id: '00000000-0000-4000-8000-000000000002', name: 'Zoe Park', email: '' }
+  const { calls } = mockCrmApi({
+    contactPageSize: 1,
+    contactRefreshResponse: pendingFirstRefresh.promise,
+    contactPostResponses: [
+      Promise.resolve(Response.json({ contact: firstSavedContact }, { status: 201 })),
+      Promise.resolve(Response.json({ contact: secondSavedContact }, { status: 201 })),
+    ],
+  })
+  await renderApplication(`/companies/${companyId}`)
+
+  fireEvent.change(await screen.findByLabelText('Contact name'), { target: { value: 'Ari Rowan' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeDefined()
+  await waitFor(() => {
+    const firstPostIndex = calls.findIndex(({ path, init }) => path.endsWith('/contacts') && init?.method === 'POST')
+    expect(firstPostIndex).toBeGreaterThanOrEqual(0)
+    expect(calls.slice(firstPostIndex + 1).some(({ path, init }) => path.startsWith(`/api/companies/${companyId}`) && !init?.method))
+      .toBe(true)
+  })
+
+  fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Zoe Park' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add contact' }))
+  const contactsRegion = screen.getByRole('region', { name: 'Contacts' })
+  const recentRegion = screen.getByRole('region', { name: 'Recently added' })
+  expect(await within(contactsRegion).findByText('Ari Rowan')).toBeDefined()
+  expect(await within(recentRegion).findByText('Zoe Park')).toBeDefined()
+  expect(within(recentRegion).queryByText('Ari Rowan')).toBeNull()
+
+  await act(async () => {
+    pendingFirstRefresh.resolve(Response.json({
+      company: { id: companyId, name: 'Northstar Fieldworks', createdAt: companyTimestamp, updatedAt: companyTimestamp },
+      contacts: [firstSavedContact],
+      nextCursor: null,
+    }))
+    await pendingFirstRefresh.promise
+  })
+  expect(within(contactsRegion).getAllByText('Ari Rowan')).toHaveLength(1)
+  expect(within(recentRegion).queryByText('Ari Rowan')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Load more contacts' }))
+  expect(await within(contactsRegion).findByText('Zoe Park')).toBeDefined()
+  expect(screen.queryByRole('heading', { name: 'Recently added' })).toBeNull()
 })
 
 test('disables contact fields while the save is pending', async () => {

@@ -39,7 +39,7 @@
 
 - [x] **Step 1: Add regression fixtures**
 
-Add CSS fixtures for `color: red`, `color: color(display-p3 1 0 0)`, same-line `text-shadow`, and same-line `-webkit-box-shadow`; add matching approved token fixtures. Add TSX fixtures for `<div style={{ color: '#f00' }} />` and `<div style={{ color: 'var(--color-brand)' }} />`.
+Add CSS fixtures for named colors, modern color functions, border and outline shorthands, custom-property literals, `var()` fallbacks, comments, same-line `text-shadow`, and same-line `-webkit-box-shadow`; add matching approved token fixtures. Add TSX fixtures for literal colors in color/background properties, spaced style-object braces, and static template literals, plus an approved semantic token reference.
 
 - [x] **Step 2: Verify the new fixtures fail against the current scanner**
 

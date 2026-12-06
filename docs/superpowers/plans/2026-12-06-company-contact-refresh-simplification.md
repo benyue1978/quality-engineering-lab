@@ -49,6 +49,8 @@ Add `ignores an in-flight old-cursor response after a create resets the list`. H
 
 Add `does not update the new company after the first-page refresh completes`. Hold the post-save first-page response, navigate to another company, then release it and assert the other company remains displayed with no stale contact update.
 
+Add `removes earlier saved contacts from Recently added after overlapping creates`. Hold the first save's refresh, save a second contact that sorts after page one, then assert the second first-page response removes the first contact from `Recently added` while keeping the second contact there. Release the stale first refresh and confirm the first contact is still listed once.
+
 - [x] **Step 2: Verify the regression tests fail**
 
 Run: `pnpm --filter @lab/frontend exec vitest run src/main.crm.test.tsx -t "resets the loaded contact pages|ignores an in-flight old-cursor response|does not update the new company"`

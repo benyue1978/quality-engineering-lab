@@ -142,11 +142,8 @@ function CompanyDetailContent({ companyId }: { companyId?: string }) {
         detailRef.current = result
         setDetail(result)
         setPaginationError(null)
-        if (result.contacts.some(({ id }) => id === savedContact.id)) {
-          removeRecentlyAdded(result.contacts)
-        } else {
-          addRecentlyAdded(savedContact)
-        }
+        removeRecentlyAdded(result.contacts)
+        if (!result.contacts.some(({ id }) => id === savedContact.id)) addRecentlyAdded(savedContact)
       })
       .catch(() => {
         if (isCurrent()) {

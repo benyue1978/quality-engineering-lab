@@ -37,6 +37,7 @@ The first approach is selected as the narrowest fit. Tests must cover the report
 
 - After a successful POST, re-enable the form immediately and show the returned contact in the first page if present; otherwise show it in “Recently added.”
 - Fetch one fresh first page and replace the list and `nextCursor` atomically. Never keep the old cursor after replacing the list window.
+- On every successful refresh, remove all returned page IDs from `Recently added`, then keep the current saved contact there only if it is absent from that page.
 - If a later page includes the saved contact, remove it from “Recently added” and render it in API order.
 - If refreshing the first page fails, keep the saved contact visible in “Recently added,” keep the pagination error separate, and use plain guidance already established in the company-detail spec; do not add a retry button.
 - Keep existing in-flight request guards so stale pagination cannot overwrite the new first-page window, and stop updates after unmount.
@@ -44,7 +45,7 @@ The first approach is selected as the narrowest fit. Tests must cover the report
 
 ## Acceptance and verification
 
-- Add regression tests for resetting after multiple pages are loaded, maintaining “Recently added” when the new item is outside page one, and moving it into the ordered list through normal pagination.
+- Add regression tests for resetting after multiple pages are loaded, maintaining “Recently added” when the new item is outside page one, moving it into the ordered list through normal pagination, and keeping consecutive saves unique across overlapping refreshes.
 - Add guardrail tests for named colors, modern color functions, same-line shadow declarations, and inline JSX style literals.
 - Update the company-detail spec with the chosen refresh behavior, actual test results, and screenshots after implementation.
 - Run the relevant frontend tests, typecheck, build, lint, `git diff --check`, and the repository's Compose integration path. Re-capture desktop and mobile screenshots for any changed UI state and update the PR body.
@@ -53,4 +54,4 @@ The first approach is selected as the narrowest fit. Tests must cover the report
 
 - After contact creation, the page reads one fresh first page and replaces the list and cursor; a saved contact outside that page remains visible in `Recently added` until pagination reaches it.
 - The guardrail tests now detect CSS named colors, modern color functions, JSX inline color literals, and same-line `text-shadow`/`-webkit-box-shadow` declarations without a parser dependency.
-- On 2026-12-06, 68 frontend tests passed; full repository typecheck, frontend build, lint, `git diff --check`, and `pnpm test:compose` passed. Desktop (1440×900) and mobile (390×844) captures were inspected for overflow, console errors, refreshed cursor state, and the saved contact's placement.
+- On 2026-12-06, final verification passed: 69 frontend tests, full repository typecheck, frontend build, lint, `git diff --check`, and `pnpm test:compose`. Internal review findings were resolved, including an overlapping-save regression and scanner cases for shorthands, fallbacks, whitespace, template literals, and comments. Desktop (1440×900) and mobile (390×844) captures were inspected for overflow, console errors, refreshed cursor state, and the saved contact's placement.

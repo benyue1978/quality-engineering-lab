@@ -20,7 +20,8 @@ function readTsxFiles(directory: string): Array<{ path: string; source: string }
 }
 
 function findTokenDeclarationViolations(source: string) {
-  const declarations = Array.from(source.matchAll(/(?:^|[;{}])\s*(border-radius|border-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end)-radius|box-shadow|text-shadow|-webkit-box-shadow)\s*:\s*([^;{}]+)/gim))
+  const uncommented = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const declarations = Array.from(uncommented.matchAll(/(?:^|[;{}])\s*(border-radius|border-(?:top-left|top-right|bottom-left|bottom-right|start-start|start-end|end-start|end-end)-radius|box-shadow|text-shadow|-webkit-box-shadow)\s*:\s*([^;{}]+)/gim))
 
   return declarations.flatMap(([, property, rawValue]) => {
     const value = rawValue.trim()
@@ -52,27 +53,28 @@ const namedColors = new Set(`
   steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
 `.trim().split(/\s+/))
 const colorFunction = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\s*\(/i
-const cssColorProperties = '(?:color|background(?:-color)?|border-[\\w-]+-color|outline-color|text-decoration-color|text-emphasis-color|fill|stroke|caret-color|accent-color|column-rule-color|-webkit-tap-highlight-color)'
-const inlineColorProperties = '(?:color|backgroundColor|borderColor|outlineColor|textDecorationColor|textEmphasisColor|fill|stroke|caretColor|accentColor|columnRuleColor|WebkitTapHighlightColor)'
+const cssColorProperties = /^(?:color|background(?:-[\w-]+)?|border(?:-[\w-]+)?|outline(?:-color)?|text-decoration-color|text-emphasis-color|(?:box|text)-shadow|-webkit-box-shadow|filter|mask|fill|stroke|caret-color|accent-color|column-rule-color|-webkit-tap-highlight-color|--[\w-]+)$/i
+const inlineColorProperties = '(?:color|background|backgroundColor|backgroundImage|border|borderColor|outline|outlineColor|textDecorationColor|textEmphasisColor|boxShadow|textShadow|WebkitBoxShadow|filter|mask|fill|stroke|caretColor|accentColor|columnRuleColor|WebkitTapHighlightColor)'
 
-function hasLiteralColor(value: string) {
-  const normalized = value.replace(/var\([^)]*\)|url\([^)]*\)/gi, '')
+function hasLiteralColor(value: string, property: string, inlineStyle = false) {
+  const normalized = value.replace(/url\([^)]*\)|var\(\s*--[\w-]+/gi, '')
   const hasNamedColor = Array.from(normalized.matchAll(/\b[a-z]+\b/gi)).some(([word]) => namedColors.has(word.toLowerCase()))
-  return /#[\da-f]{3,8}\b/i.test(normalized) || colorFunction.test(normalized) || hasNamedColor
+  return /#[\da-f]{3,8}\b/i.test(normalized) || colorFunction.test(normalized) || ((inlineStyle || cssColorProperties.test(property)) && hasNamedColor)
 }
 
 function findLiteralColorViolations(source: string, sourceType: 'css' | 'tsx') {
   if (sourceType === 'css') {
-    return Array.from(source.matchAll(new RegExp(`(?:^|[;{}])\\s*(${cssColorProperties})\\s*:\\s*([^;{}]+)`, 'gim')))
-      .flatMap(([, property, value]) => hasLiteralColor(value) ? [`${property}: ${value.trim()}`] : [])
+    const uncommented = source.replace(/\/\*[\s\S]*?\*\//g, '')
+    return Array.from(uncommented.matchAll(/(?:^|[;{}])\s*([\w-]+)\s*:\s*([^;{}]+)/gim))
+      .flatMap(([, property, value]) => hasLiteralColor(value, property) ? [`${property}: ${value.trim()}`] : [])
   }
 
   const violations: string[] = []
-  const styleObjects = source.matchAll(/\bstyle\s*=\s*\{\{([\s\S]*?)\}\}/g)
+  const styleObjects = source.matchAll(/\bstyle\s*=\s*\{\s*\{([\s\S]*?)\}\s*\}/g)
   for (const [, style] of styleObjects) {
-    const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"])(.*?)\\2`, 'g'))
+    const declarations = style.matchAll(new RegExp(`\\b(${inlineColorProperties})\\s*:\\s*(['"\x60])(.*?)\\2`, 'g'))
     for (const [, property, , value] of declarations) {
-      if (hasLiteralColor(value)) violations.push(`${property}: ${value}`)
+      if (hasLiteralColor(value, property, true)) violations.push(`${property}: ${value}`)
     }
   }
   return violations
@@ -117,10 +119,13 @@ test('defines every documented color token with its approved value', () => {
 test('keeps literal colors, radii, and shadows inside the theme block', () => {
   expect(themeBlock, 'styles.css must define its theme before component styles').toBeDefined()
   const componentStyles = stylesheet.replace(themeBlock!, '')
+  const uncommentedStyles = componentStyles.replace(/\/\*[\s\S]*?\*\//g, '')
 
+  expect(uncommentedStyles).not.toMatch(/#[\da-fA-F]{3,8}\b/)
+  expect(uncommentedStyles).not.toMatch(colorFunction)
   expect(findLiteralColorViolations(componentStyles, 'css')).toEqual([])
-  expect(findTokenDeclarationViolations(componentStyles)).toEqual([])
-  expect(componentStyles).not.toMatch(/\bdrop-shadow\s*\(/i)
+  expect(findTokenDeclarationViolations(uncommentedStyles)).toEqual([])
+  expect(uncommentedStyles).not.toMatch(/\bdrop-shadow\s*\(/i)
   const inlineStyleViolations = readTsxFiles(sourceDirectory).flatMap(({ path, source }) =>
     findLiteralColorViolations(source, 'tsx').map((violation) => `${path}: ${violation}`),
   )
@@ -145,6 +150,7 @@ test('rejects mixed or literal radius and shadow declarations in every layout', 
     '.card { border-top-left-radius: var(--radius-control); }',
     '.card { box-shadow: var(--shadow-overlay); }',
     '.card {\n  border-radius: var(--radius-control);\n}',
+    '.card { /* text-shadow: red; drop-shadow(0 0 2px #fff) */ border-radius: var(--radius-control); }',
   ]
 
   for (const declaration of forbiddenDeclarations) {
@@ -160,14 +166,24 @@ test('rejects literal colors in CSS declarations and JSX inline styles', () => {
     '.card { color: red; }',
     '.card { color: color(display-p3 1 0 0); }',
     '.card { background: hwb(0 0% 0%); }',
+    '.card { border-color: #fff; }',
+    '.card { border: 1px solid #f00; }',
+    '.card { outline: 1px solid rgb(0 0 0); }',
+    '.card { --override: #fff; }',
+    '.card { color: var(--color-brand, #fff); }',
+    '.card { border: 1px solid red; }',
   ]
   const approvedCss = [
     '.card { color: var(--color-brand); }',
     '.card { background: transparent; }',
+    '.card { color: var(--color-brand) /* red */; }',
   ]
   const forbiddenTsx = [
     '<div style={{ color: \'#f00\' }} />',
     '<div style={{ color: \'red\' }} />',
+    '<div style={{ background: "red" }} />',
+    '<div style={ { color: "red" } } />',
+    '<div style={{ color: `red` }} />',
   ]
   const approvedTsx = [
     '<div style={{ color: \'var(--color-brand)\' }} />',
