@@ -26,7 +26,7 @@ async function createRecord(request: APIRequestContext, path: string, body: Reco
 }
 
 test('keeps cursor data private through normal, unmatched, and internally redirected requests', {
-  tag: '@crm-stateful',
+  tag: ['@credential-sensitive', '@crm-stateful'],
 }, async ({ playwright, baseURL }) => {
   if (!baseURL) throw new Error('A base URL is required for pagination log checks')
   const fixturePath = process.env.PAGINATION_LOG_FIXTURE

@@ -212,6 +212,11 @@ test('runs first-run suites against separately verified empty Compose databases'
 })
 
 test('isolates login-heavy system suites across backend rate-limit windows', () => {
+  const backendRestartHelper = testComposeSource.match(/restart_backend_and_wait\(\) \{([\s\S]*?)\n\}/)?.[1]
+  assert.ok(backendRestartHelper, 'backend restarts must use the health-waiting helper')
+  assert.match(backendRestartHelper, /compose restart backend\s+compose up -d --no-deps --no-recreate --wait --wait-timeout 120 backend/)
+  assert.equal((testComposeSource.match(/^\s*compose restart backend\s*$/gm) ?? []).length, 1)
+
   const systemStart = testComposeSource.indexOf('TEST_REPORT_ROOT="../$report_dir/system"')
   const systemEnd = testComposeSource.indexOf('|| system_status=$?', systemStart)
   const systemRun = testComposeSource.slice(systemStart, systemEnd)
@@ -220,10 +225,10 @@ test('isolates login-heavy system suites across backend rate-limit windows', () 
   assert.match(systemRun, /--grep-invert '[^']*manages user accounts from the same-origin admin UI[^']*'/)
 
   const apiTest = testComposeSource.indexOf("--grep 'enforces admin authorization and user lifecycle through the public API'")
-  const apiRestart = testComposeSource.lastIndexOf('compose restart backend', apiTest)
+  const apiRestart = testComposeSource.lastIndexOf('restart_backend_and_wait', apiTest)
   const apiEnd = testComposeSource.indexOf('|| system_status=$?', apiTest)
   const browserTest = testComposeSource.indexOf("--grep 'manages user accounts from the same-origin admin UI'")
-  const browserRestart = testComposeSource.lastIndexOf('compose restart backend', browserTest)
+  const browserRestart = testComposeSource.lastIndexOf('restart_backend_and_wait', browserTest)
   assert.ok(apiRestart >= 0 && apiRestart < apiTest && apiEnd > apiTest)
   assert.ok(browserRestart > apiEnd && browserRestart < browserTest)
 })

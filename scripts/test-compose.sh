@@ -30,6 +30,11 @@ setup_api_compose() {
   compose_for "$setup_api_project" "$@"
 }
 
+restart_backend_and_wait() {
+  compose restart backend
+  compose up -d --no-deps --no-recreate --wait --wait-timeout 120 backend
+}
+
 assert_empty_users() {
   local project_name="$1"
   local count
@@ -135,7 +140,7 @@ compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/setup-browser" \
 compose run --rm --no-deps test-runner pnpm test:db
 
 # Capture real cursor values and exercise the public pagination routes through Nginx.
-compose restart backend
+restart_backend_and_wait
 compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/pagination-log-safety" \
   -e TEST_ARTIFACTS_DIR="../$report_dir/pagination-log-safety" \
   -e PAGINATION_LOG_FIXTURE="../$pagination_log_fixture" \
@@ -148,7 +153,7 @@ compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/system" \
     --grep-invert '@unavailable|@crm-stateful|creates exactly one first administrator across concurrent public requests|creates the first administrator from the browser and closes setup|enforces admin authorization and user lifecycle through the public API|manages user accounts from the same-origin admin UI|exercises the public auth API with login, current user, refresh, and logout|signs in through the same-origin API and restores the session after reload' || system_status=$?
 if [[ "$system_status" -eq 0 ]]; then
   # The admin API scenario signs in four times; start a fresh per-IP login window before it.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/admin-api" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -157,7 +162,7 @@ if [[ "$system_status" -eq 0 ]]; then
 fi
 if [[ "$system_status" -eq 0 ]]; then
   # The browser admin scenario signs in the administrator and a regular user.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/admin-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/admin-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -166,7 +171,7 @@ if [[ "$system_status" -eq 0 ]]; then
 fi
 if [[ "$system_status" -eq 0 ]]; then
   # Give each independent browser suite a fresh in-process per-IP login window.
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/auth-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/auth-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -174,7 +179,7 @@ if [[ "$system_status" -eq 0 ]]; then
       --grep-invert '@unavailable' || system_status=$?
 fi
 if [[ "$system_status" -eq 0 ]]; then
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/auth-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/auth-api" \
     test-runner pnpm --filter @lab/testing exec playwright test \
@@ -185,12 +190,12 @@ if [[ "$system_status" -eq 0 ]]; then
   # Keep the two-user CRM API check in a dedicated per-IP login window.
   crm_status=0
   crm_browser_status=0
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-api" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/companies-api" \
     test-runner pnpm --filter @lab/testing exec playwright test specs/companies-api.spec.ts \
       --grep-invert '@unavailable' || crm_status=$?
-  compose restart backend
+  restart_backend_and_wait
   compose run --rm --no-deps -e TEST_REPORT_ROOT="../$report_dir/companies-browser" \
     -e TEST_ARTIFACTS_DIR="../$report_dir/companies-browser" \
     test-runner pnpm --filter @lab/testing exec playwright test specs/companies.spec.ts \
